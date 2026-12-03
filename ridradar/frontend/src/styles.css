@@ -215,6 +215,14 @@ body {
   background: #e2e8f0;
 }
 
+.map-tiles-clean {
+  filter: saturate(0.68) contrast(0.95) brightness(1.04);
+}
+
+.map-tiles-night {
+  filter: invert(100%) hue-rotate(180deg) brightness(92%) contrast(92%) saturate(0.8);
+}
+
 .leaflet-control-zoom {
   border: 1px solid rgba(226, 232, 240, 0.9) !important;
   border-radius: 14px !important;

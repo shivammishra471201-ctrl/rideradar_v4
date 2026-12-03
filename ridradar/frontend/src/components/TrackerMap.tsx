@@ -7,23 +7,33 @@ import { buildBusMarkerHtml } from "./Icons";
 
 export const SURAT_CENTER: [number, number] = [21.1702, 72.8311];
 
-type MapStyleId = "voyager" | "osm" | "dark";
+type MapStyleId = "clean" | "street" | "satellite" | "night";
 
-const MAP_STYLES: Record<MapStyleId, { label: string; url: string; attribution: string }> = {
-  voyager: {
+const MAP_STYLES: Record<
+  MapStyleId,
+  { label: string; url: string; attribution: string; tileClass?: string }
+> = {
+  clean: {
     label: "Clean",
-    url: "https://{s}.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}{r}.png",
-    attribution: "© OpenStreetMap © CARTO",
+    url: "https://tile.openstreetmap.org/{z}/{x}/{y}.png",
+    attribution: "© OpenStreetMap contributors",
+    tileClass: "map-tiles-clean",
   },
-  osm: {
+  street: {
     label: "Street",
-    url: "https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png",
+    url: "https://tile.openstreetmap.org/{z}/{x}/{y}.png",
     attribution: "© OpenStreetMap contributors",
   },
-  dark: {
+  satellite: {
+    label: "Satellite",
+    url: "https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}",
+    attribution: "Tiles © Esri",
+  },
+  night: {
     label: "Night",
-    url: "https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png",
-    attribution: "© OpenStreetMap © CARTO",
+    url: "https://tile.openstreetmap.org/{z}/{x}/{y}.png",
+    attribution: "© OpenStreetMap contributors",
+    tileClass: "map-tiles-night",
   },
 };
 
@@ -42,7 +52,7 @@ export function TrackerMap({
   const trailPointsRef = useRef<[number, number][]>([]);
 
   const [mapReady, setMapReady] = useState(false);
-  const [mapStyle, setMapStyle] = useState<MapStyleId>("voyager");
+  const [mapStyle, setMapStyle] = useState<MapStyleId>("clean");
   const [autoFollow, setAutoFollow] = useState(true);
 
   useEffect(() => {
@@ -77,7 +87,11 @@ export function TrackerMap({
 
       const style = MAP_STYLES[mapStyle];
       tileLayerRef.current = leaflet
-        .tileLayer(style.url, { attribution: style.attribution, maxZoom: 19 })
+        .tileLayer(style.url, {
+          attribution: style.attribution,
+          maxZoom: 19,
+          className: style.tileClass ?? "",
+        })
         .addTo(map);
 
       trailLineRef.current = leaflet
@@ -116,7 +130,11 @@ export function TrackerMap({
       }
       const style = MAP_STYLES[mapStyle];
       tileLayerRef.current = leaflet
-        .tileLayer(style.url, { attribution: style.attribution, maxZoom: 19 })
+        .tileLayer(style.url, {
+          attribution: style.attribution,
+          maxZoom: 19,
+          className: style.tileClass ?? "",
+        })
         .addTo(map);
       tileLayerRef.current.bringToBack();
     });
