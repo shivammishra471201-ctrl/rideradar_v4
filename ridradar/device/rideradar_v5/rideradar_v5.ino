@@ -111,27 +111,53 @@ void configureSSL() {
 }
 
 bool activateData() {
+  sendAT("AT+CGATT=1", 2000);
   sendAT("AT+CGDCONT=1,\"IP\",\"" + String(APN) + "\"", 1000);
-  sendAT("AT+CGACT=1,1", 4000);
-  String ip = sendAT("AT+CGPADDR=1", 1500);
-  if (ip.indexOf("+CGPADDR:") < 0 || ip.indexOf("0.0.0.0") >= 0) return false;
-  return true;
+  for (int attempt = 0; attempt < 3; attempt++) {
+    sendAT("AT+CGACT=1,1", 4000);
+    String ip = sendAT("AT+CGPADDR=1", 1500);
+    if (ip.indexOf("+CGPADDR:") >= 0 && ip.indexOf("0.0.0.0") < 0 && ip.indexOf(".") >= 0) {
+      return true;
+    }
+    delay(2000);
+  }
+  return false;
+}
+
+bool waitForModem(int maxAttempts = 30) {
+  Serial.println("Waiting for modem AT response...");
+  for (int i = 0; i < maxAttempts; i++) {
+    String r = sendAT("AT", 800);
+    if (r.indexOf("OK") >= 0) {
+      Serial.println("Modem responded!");
+      return true;
+    }
+    delay(500);
+  }
+  Serial.println("ERROR: Modem did not respond on battery/power");
+  return false;
 }
 
 bool connectNetwork() {
-  Serial.println("\n=== CONNECTING TO VI 4G ===");
-  sendAT("AT", 500);
+  Serial.println("\n=== CONNECTING TO 4G ===");
+  if (!waitForModem()) return false;
   sendAT("ATE0", 500);
 
-  if (sendAT("AT+CPIN?", 1500).indexOf("READY") < 0) {
-    Serial.println("ERROR: SIM not ready");
-    return false;
+  for (int i = 0; i < 5; i++) {
+    if (sendAT("AT+CPIN?", 1500).indexOf("READY") >= 0) break;
+    if (i == 4) {
+      Serial.println("ERROR: SIM not ready");
+      return false;
+    }
+    delay(1500);
   }
 
   bool registered = false;
-  for (int i = 0; i < 20; i++) {
-    String creg = sendAT("AT+CREG?", 1500);
-    if (creg.indexOf(",1") >= 0 || creg.indexOf(",5") >= 0) {
+  for (int i = 0; i < 25; i++) {
+    String creg = sendAT("AT+CREG?", 1000);
+    String cereg = sendAT("AT+CEREG?", 1000);
+    if (creg.indexOf(",1") >= 0 || creg.indexOf(",5") >= 0 ||
+        cereg.indexOf(",1") >= 0 || cereg.indexOf(",5") >= 0) {
       registered = true;
       break;
     }
@@ -254,8 +280,8 @@ void setup() {
   Serial.println("GPS started");
 
   modem.begin(115200, SERIAL_8N1, MODEM_RX, MODEM_TX);
-  Serial.println("Waiting 10s for modem...");
-  delay(10000);
+  Serial.println("Waiting 5s for modem boot...");
+  delay(5000);
 
   if (!connectNetwork()) {
     Serial.println("Network failed, restarting...");
