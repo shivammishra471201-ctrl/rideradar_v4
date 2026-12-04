@@ -117,7 +117,56 @@ ON CONFLICT (id) DO UPDATE SET
     updated_at = now();
 
 
--- 5) COMPATIBILITY VIEW FOR bus_locations
+-- 5) RPC FUNCTION FOR DEVICE TELEMETRY UPSERT
+-- Allows the LilyGO T-Beam 4G modem to insert/update a bus row via a simple POST
+-- to /rest/v1/rpc/upsert_bus using only the publishable/anon apikey.
+CREATE OR REPLACE FUNCTION public.upsert_bus(
+    p_id TEXT,
+    p_lat DOUBLE PRECISION,
+    p_lng DOUBLE PRECISION,
+    p_speed DOUBLE PRECISION DEFAULT 0.0,
+    p_heading DOUBLE PRECISION DEFAULT 0.0,
+    p_satellites INTEGER DEFAULT 0
+)
+RETURNS VOID
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = public
+AS $$
+BEGIN
+    INSERT INTO public.buses (
+        id,
+        device_id,
+        lat,
+        lng,
+        speed,
+        heading,
+        satellites,
+        updated_at
+    )
+    VALUES (
+        p_id,
+        p_id,
+        p_lat,
+        p_lng,
+        COALESCE(p_speed, 0.0),
+        COALESCE(p_heading, 0.0),
+        COALESCE(p_satellites, 0),
+        now()
+    )
+    ON CONFLICT (id) DO UPDATE SET
+        lat = EXCLUDED.lat,
+        lng = EXCLUDED.lng,
+        speed = EXCLUDED.speed,
+        heading = EXCLUDED.heading,
+        satellites = EXCLUDED.satellites,
+        updated_at = now();
+END;
+$$;
+
+GRANT EXECUTE ON FUNCTION public.upsert_bus(TEXT, DOUBLE PRECISION, DOUBLE PRECISION, DOUBLE PRECISION, DOUBLE PRECISION, INTEGER) TO anon, authenticated;
+
+-- 6) COMPATIBILITY VIEW FOR bus_locations
 -- Ensures any test components querying `bus_locations` will work seamlessly
 CREATE OR REPLACE VIEW public.bus_locations AS
 SELECT

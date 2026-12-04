@@ -11,8 +11,8 @@
 #define APN "www"
 
 // ───────────── SUPABASE ─────────────
-#define SUPABASE_HOST "mvlwmqtwecbzgdcomxxd.supabase.co"
-#define SUPABASE_KEY  "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6Im12bHdtcXR3ZWNiemdkY29teHhkIiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTE1NTc4NzEsImV4cCI6MjEwNzEzMzg3MX0.m_Oo3DiqCa1eaA722OWgrMqdw_8W6HpyPhHjQPsL64s"   // anon/public key ONLY
+#define SUPABASE_HOST "kruwarhbrxliiuiwcdcf.supabase.co"
+#define SUPABASE_KEY  "sb_publishable_k3KsRM3bBi8tdQo2vYOVaQ_vIH7BdCz"   // anon/publishable key ONLY
 #define DEVICE_ID     "tbeam_001"
 
 // ───────────── OBJECTS ─────────────

@@ -33,18 +33,18 @@ export function useSupabaseTracker(): TrackerState {
       const next = rows.map((row) => parseLocation(row as Record<string, unknown>)).find(Boolean) ?? null;
       if (mounted) {
         setState((previous) => {
-          const unchanged = Boolean(
+          const sameCoordsAndTime = Boolean(
             previous.location &&
             next &&
             previous.location.id === next.id &&
             previous.location.latitude === next.latitude &&
-            previous.location.longitude === next.longitude
+            previous.location.longitude === next.longitude &&
+            previous.location.receivedAt === next.receivedAt
           );
-          let location: TrackerLocation | null = next;
-          if (unchanged && previous.location && next) {
-            location = { ...next, receivedAt: previous.location.receivedAt };
+          if (sameCoordsAndTime && previous.location) {
+            return { location: previous.location, status: "LIVE", loading: false, error: null };
           }
-          return { location, status: location ? "LIVE" : "OFFLINE", loading: false, error: null };
+          return { location: next, status: next ? "LIVE" : "OFFLINE", loading: false, error: null };
         });
       }
     };

@@ -11,8 +11,8 @@
 #define APN  "www"
 
 // ── Supabase ─────────────────────────────────────
-#define SUPABASE_HOST "mvlwmqtwecbzgdcomxxd.supabase.co"
-#define SUPABASE_KEY  "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6Im12bHdtcXR3ZWNiemdkY29teHhkIiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTE1NTc4NzEsImV4cCI6MjEwNzEzMzg3MX0.m_Oo3DiqCa1eaA722OWgrMqdw_8W6HpyPhHjQPsL64s"
+#define SUPABASE_HOST "kruwarhbrxliiuiwcdcf.supabase.co"
+#define SUPABASE_KEY  "sb_publishable_k3KsRM3bBi8tdQo2vYOVaQ_vIH7BdCz"
 #define DEVICE_ID     "tbeam_001"
 
 // ── Serial ports ─────────────────────────────────
@@ -179,11 +179,12 @@ bool waitFor(const char* target, unsigned long timeoutMs) {
 
 bool sendToSupabase() {
   String body = "{";
-  body += "\"id\":\"" + String(DEVICE_ID) + "\",";
-  body += "\"lat\":" + String(gpsLat, 6) + ",";
-  body += "\"lng\":" + String(gpsLng, 6) + ",";
-  body += "\"speed\":" + String(gpsSpeed, 1) + ",";
-  body += "\"satellites\":" + String(gpsSats);
+  body += "\"p_id\":\"" + String(DEVICE_ID) + "\",";
+  body += "\"p_lat\":" + String(gpsLat, 6) + ",";
+  body += "\"p_lng\":" + String(gpsLng, 6) + ",";
+  body += "\"p_speed\":" + String(gpsSpeed, 1) + ",";
+  body += "\"p_heading\":0,";
+  body += "\"p_satellites\":" + String(gpsSats);
   body += "}";
 
   Serial.println("\n=== Sending to Supabase ===");
@@ -197,26 +198,49 @@ bool sendToSupabase() {
   sendAT("AT+HTTPPARA=\"CID\",1", 500);
   sendAT("AT+HTTPPARA=\"SSLCFG\",0", 500);
 
-  // PUT with ?id=eq.<id> makes Supabase insert-or-update one row
+  // POST to Supabase RPC upsert_bus (AT+HTTPACTION=4/PUT is unsupported on SIMCom modems)
   sendAT("AT+HTTPPARA=\"URL\",\"https://" + String(SUPABASE_HOST) +
-         "/rest/v1/buses?id=eq." + String(DEVICE_ID) + "\"", 1000);
+         "/rest/v1/rpc/upsert_bus\"", 1000);
   sendAT("AT+HTTPPARA=\"CONTENT\",\"application/json\"", 500);
   sendAT("AT+HTTPPARA=\"USERDATA\",\"apikey: " + String(SUPABASE_KEY) + "\"", 1000);
 
   modem.println("AT+HTTPDATA=" + String(body.length()) + ",10000");
-  if (!waitFor("DOWNLOAD", 5000)) { Serial.println("No DOWNLOAD prompt"); return false; }
+  if (!waitFor("DOWNLOAD", 5000)) { Serial.println("No DOWNLOAD prompt"); sendAT("AT+HTTPTERM", 500); return false; }
   modem.print(body);
-  if (!waitFor("OK", 5000)) { Serial.println("Body not accepted"); return false; }
+  if (!waitFor("OK", 5000)) { Serial.println("Body not accepted"); sendAT("AT+HTTPTERM", 500); return false; }
 
-  modem.println("AT+HTTPACTION=4");   // 4 = PUT
-  waitFor("+HTTPACTION:", 40000);
+  modem.println("AT+HTTPACTION=1");   // 1 = POST
+  if (!waitFor("+HTTPACTION:", 40000)) {
+    Serial.println("No HTTPACTION reply");
+    sendAT("AT+HTTPTERM", 500);
+    return false;
+  }
+
+  unsigned long t = millis();
+  while (millis() - t < 1500) {
+    while (modem.available()) {
+      char c = modem.read();
+      Serial.write(c);
+      lastReply += c;
+    }
+    delay(5);
+  }
+
   String result = lastReply;
   Serial.println("\nHTTP Result: " + result);
 
+  bool ok = (result.indexOf(",200,") >= 0 || result.indexOf(",201,") >= 0 ||
+             result.indexOf(",204,") >= 0);
+  if (!ok) {
+    Serial.println("Server error body:");
+    modem.println("AT+HTTPREAD=0,300");
+    delay(2000);
+    while (modem.available()) Serial.write(modem.read());
+  }
+
   sendAT("AT+HTTPTERM", 500);
 
-  if (result.indexOf(",200,") >= 0 || result.indexOf(",201,") >= 0 ||
-      result.indexOf(",204,") >= 0) {
+  if (ok) {
     Serial.println("Supabase updated!");
     return true;
   }
