@@ -63,7 +63,7 @@ export function useSupabaseTracker(): TrackerState {
       applyRows(data ?? []);
     };
     void load();
-    const interval = window.setInterval(() => void load(), 10_000);
+    const interval = window.setInterval(() => void load(), 5_000);
     const channel = client.channel("buses-tracker").on("postgres_changes", { event: "*", schema: "public", table: "buses" }, (payload) => {
       const next = parseLocation((payload.new ?? {}) as Record<string, unknown>);
       if (mounted && next) setState({ location: next, status: "LIVE", loading: false, error: null });
