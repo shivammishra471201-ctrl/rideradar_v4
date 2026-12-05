@@ -1,270 +1,187 @@
-import { useEffect, useState, type ReactNode } from "react";
+import { useEffect, useState } from "react";
+import { Link } from "@tanstack/react-router";
 import {
-  AlertCircle,
+  AlertTriangle,
+  Bell,
   Check,
-  Clock3,
-  Compass,
-  Copy,
-  ExternalLink,
-  Gauge,
+  Clock,
   MapPin,
-  Radio,
-  Satellite,
-  Wifi,
+  Share2,
 } from "lucide-react";
+import {
+  estimateEtaMinutes,
+  type BrtsRoute,
+  type SuratStop,
+} from "@/data/suratBrts";
+import { formatDataAge } from "@/hooks/useRiderPrefs";
+import { COPY, type Lang } from "@/lib/i18n";
 import type { TrackerLocation, TrackerStatus } from "@/types/telemetry";
-import { SignalBarsIcon, TransitBusIcon } from "./Icons";
-
-function statusCopy(status: TrackerStatus) {
-  return status === "LIVE"
-    ? "Receiving real-time GPS telemetry from bus"
-    : status === "CONNECTING"
-      ? "Connecting to live bus stream..."
-      : "No recent GPS ping (Tracker offline)";
-}
-
-function compassLabel(deg: number | null | undefined) {
-  if (deg == null || !Number.isFinite(deg)) return null;
-  const dirs = ["N", "NE", "E", "SE", "S", "SW", "W", "NW"];
-  const idx = Math.round(((deg % 360) / 45)) % 8;
-  return `${dirs[idx]} (${Math.round(deg)}°)`;
-}
-
-function formatRelativeAge(isoDate: string, nowMs: number) {
-  const diffSec = Math.max(0, Math.floor((nowMs - Date.parse(isoDate)) / 1000));
-  if (diffSec < 5) return "Just now";
-  if (diffSec < 60) return `${diffSec}s ago`;
-  const mins = Math.floor(diffSec / 60);
-  if (mins < 60) return `${mins}m ago`;
-  return `${Math.floor(mins / 60)}h ago`;
-}
+import { TransitBusIcon } from "./Icons";
 
 export function TrackerPanel({
   location,
   status,
-  error,
+  activeRoute,
+  selectedStop,
+  lang = "en",
 }: {
   location: TrackerLocation | null;
   status: TrackerStatus;
-  error: string | null;
+  activeRoute: BrtsRoute;
+  selectedStop: SuratStop;
+  lang?: Lang;
 }) {
-  const [copied, setCopied] = useState(false);
   const [nowMs, setNowMs] = useState(() => Date.now());
+  const [shared, setShared] = useState(false);
 
   useEffect(() => {
     const timer = window.setInterval(() => setNowMs(Date.now()), 5000);
     return () => window.clearInterval(timer);
   }, []);
 
-  const speed = location?.speed != null ? Math.round(location.speed) : null;
-  const isMoving = speed !== null && speed > 2;
-  const headingText = compassLabel(location?.heading);
-  const sats = location?.satellites ?? null;
+  const t = COPY[lang];
+  const hasLiveDevice = Boolean(activeRoute.liveUnitId);
+  const ageInfo = formatDataAge(location?.receivedAt, nowMs);
+  const isFresh = Boolean(hasLiveDevice && location && status === "LIVE" && ageInfo.ageSec <= 90);
+  const isStale = Boolean(hasLiveDevice && location && !isFresh);
 
-  const handleCopyCoords = () => {
-    if (!location) return;
-    const text = `${location.latitude.toFixed(6)}, ${location.longitude.toFixed(6)}`;
-    void navigator.clipboard?.writeText(text);
-    setCopied(true);
-    window.setTimeout(() => setCopied(false), 1800);
+  const eta =
+    hasLiveDevice && location && isFresh
+      ? estimateEtaMinutes(location.latitude, location.longitude, selectedStop, location.speed)
+      : null;
+
+  const shareText = `I am on Bus ${activeRoute.routeNo} ${t.towards.toLowerCase()} ${activeRoute.destination}. Follow me: ${
+    typeof window !== "undefined" ? window.location.href : "https://rideradar-v4-five.vercel.app/"
+  }`;
+
+  const handleShare = async () => {
+    try {
+      if (navigator.share) {
+        await navigator.share({ title: `Bus ${activeRoute.routeNo}`, text: shareText });
+      } else {
+        await navigator.clipboard?.writeText(shareText);
+      }
+      setShared(true);
+      window.setTimeout(() => setShared(false), 2000);
+    } catch {
+      // user cancelled share
+    }
   };
 
-  const mapsUrl = location
-    ? `https://www.google.com/maps?q=${location.latitude},${location.longitude}`
-    : null;
-
   return (
-    <aside className="animate-enter-delay-1 flex flex-col gap-4 rounded-3xl border border-slate-200/90 bg-white/95 p-5 shadow-xl shadow-slate-900/5 backdrop-blur-xl sm:p-6">
-      {/* Header: Bus Identity & Live Status */}
+    <aside className="flex flex-col gap-4 rounded-3xl border border-slate-200 bg-white p-5 shadow-lg shadow-slate-900/5 sm:p-6">
+      {/* Bus Identity + Honest Status */}
       <div className="flex items-start justify-between gap-3">
-        <div className="flex items-center gap-3.5">
-          <div className="grid h-12 w-12 shrink-0 place-items-center rounded-2xl bg-gradient-to-br from-teal-500 to-emerald-700 text-white shadow-md shadow-teal-600/20">
+        <div className="flex items-center gap-3">
+          <span className="grid h-12 w-12 shrink-0 place-items-center rounded-2xl bg-[#0f766e] text-white">
             <TransitBusIcon className="h-6 w-6" />
-          </div>
+          </span>
           <div>
-            <p className="m-0 text-[11px] font-bold uppercase tracking-[0.12em] text-teal-700">
-              Active Fleet Unit
+            <p className="m-0 text-xs font-bold uppercase tracking-wider text-[#0f766e]">
+              Bus {activeRoute.routeNo}
             </p>
-            <h2 className="m-0 text-lg font-extrabold tracking-tight text-slate-900">
-              T-Beam Bus Tracker
+            <h2 className="m-0 text-lg font-extrabold text-slate-900">
+              {t.towards} {activeRoute.destination}
             </h2>
           </div>
         </div>
 
-        <span
-          className={`inline-flex items-center gap-1.5 rounded-full px-3 py-1.5 text-[11px] font-bold tracking-wide ${
-            status === "LIVE"
-              ? "bg-emerald-50 text-emerald-700 ring-1 ring-emerald-200"
-              : status === "CONNECTING"
-                ? "bg-amber-50 text-amber-700 ring-1 ring-amber-200"
-                : "bg-rose-50 text-rose-700 ring-1 ring-rose-200"
-          }`}
-        >
-          {status === "LIVE" ? (
-            <span className="live-dot-ring text-emerald-500" />
-          ) : status === "CONNECTING" ? (
-            <Clock3 className="h-3.5 w-3.5 animate-spin" />
-          ) : (
-            <AlertCircle className="h-3.5 w-3.5" />
-          )}
-          {status}
-        </span>
-      </div>
-
-      <p className="m-0 text-[13px] leading-relaxed text-slate-500">
-        {error ?? statusCopy(status)}
-      </p>
-
-      {/* Hero Speedometer & Motion Card (Ola / Uber style) */}
-      <div className="relative overflow-hidden rounded-2xl bg-gradient-to-br from-slate-900 via-slate-800 to-teal-950 p-4 text-white shadow-lg">
-        <div className="flex items-center justify-between gap-3">
-          <div>
-            <p className="m-0 text-[10px] font-bold uppercase tracking-[0.12em] text-emerald-300/90">
-              Live Speed & Motion
-            </p>
-            <div className="mt-1 flex items-baseline gap-1.5">
-              <span className="text-3xl font-extrabold tracking-tight">
-                {speed !== null ? speed : "--"}
-              </span>
-              <span className="text-xs font-semibold text-slate-300">km/h</span>
-            </div>
-          </div>
-
-          <div className="text-right">
-            <span
-              className={`inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-[11px] font-semibold ${
-                isMoving
-                  ? "bg-emerald-500/20 text-emerald-300 ring-1 ring-emerald-400/30"
-                  : "bg-white/10 text-slate-200"
-              }`}
-            >
-              <Gauge className="h-3.5 w-3.5" />
-              {speed === null ? "Waiting" : isMoving ? "In Transit" : "Stationary"}
-            </span>
-            {headingText && (
-              <p className="mt-1.5 mb-0 flex items-center justify-end gap-1 text-[11px] text-slate-300">
-                <Compass className="h-3 w-3 text-emerald-400" />
-                Heading {headingText}
-              </p>
-            )}
-          </div>
-        </div>
-
-        {/* Speed bar visual */}
-        <div className="mt-3.5 h-1.5 w-full overflow-hidden rounded-full bg-white/10">
-          <div
-            className="h-full rounded-full bg-gradient-to-r from-emerald-400 to-teal-300 transition-all duration-700"
-            style={{ width: `${Math.min(100, Math.max(speed ? 8 : 0, ((speed ?? 0) / 80) * 100))}%` }}
-          />
-        </div>
-      </div>
-
-      {/* Coordinates & Quick Actions */}
-      <div className="rounded-2xl border border-slate-200/80 bg-slate-50/80 p-4">
-        <div className="flex items-center justify-between gap-2">
-          <span className="inline-flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-[0.08em] text-slate-500">
-            <MapPin className="h-3.5 w-3.5 text-teal-600" />
-            Live GPS Coordinates
+        {!hasLiveDevice ? (
+          <span className="inline-flex items-center gap-1.5 rounded-full bg-slate-100 px-3 py-1 text-xs font-bold text-[#4b5563]">
+            {t.routeInfoOnly}
           </span>
-          {location && (
-            <button
-              type="button"
-              onClick={handleCopyCoords}
-              className="inline-flex items-center gap-1 rounded-lg bg-white px-2 py-1 text-[11px] font-semibold text-slate-600 shadow-2xs ring-1 ring-slate-200 transition hover:text-teal-700 active:scale-95"
-            >
-              {copied ? (
-                <>
-                  <Check className="h-3 w-3 text-emerald-600" />
-                  Copied
-                </>
-              ) : (
-                <>
-                  <Copy className="h-3 w-3" />
-                  Copy
-                </>
-              )}
-            </button>
-          )}
-        </div>
-
-        {location ? (
-          <p className="font-mono-code mt-2 mb-0 text-[17px] font-bold tracking-tight text-teal-700">
-            {location.latitude.toFixed(6)}, {location.longitude.toFixed(6)}
-          </p>
+        ) : isFresh ? (
+          <span className="inline-flex items-center gap-1.5 rounded-full bg-emerald-50 px-3 py-1 text-xs font-bold text-emerald-800 ring-1 ring-emerald-200">
+            <span className="h-2 w-2 rounded-full bg-emerald-600" />
+            {t.statusLive}
+          </span>
+        ) : isStale ? (
+          <span className="inline-flex items-center gap-1.5 rounded-full bg-amber-50 px-3 py-1 text-xs font-bold text-[#b45309] ring-1 ring-amber-200">
+            <AlertTriangle className="h-3.5 w-3.5" />
+            {t.statusDelayed}
+          </span>
         ) : (
-          <div className="mt-2 h-6 w-48 rounded-lg skeleton-shimmer" />
-        )}
-
-        {mapsUrl && (
-          <a
-            href={mapsUrl}
-            target="_blank"
-            rel="noopener noreferrer"
-            className="mt-3 inline-flex w-full items-center justify-center gap-2 rounded-xl bg-teal-600 px-4 py-2.5 text-xs font-bold text-white shadow-sm shadow-teal-600/20 transition-all hover:bg-teal-700 active:scale-[0.98]"
-          >
-            <ExternalLink className="h-3.5 w-3.5" />
-            Open Bus Location in Google Maps
-          </a>
+          <span className="inline-flex items-center gap-1.5 rounded-full bg-slate-100 px-3 py-1 text-xs font-bold text-[#4b5563]">
+            {t.statusOffline}
+          </span>
         )}
       </div>
 
-      {/* Telemetry Cards Grid */}
-      <div className="grid grid-cols-2 gap-3">
-        <TelemetryTile
-          icon={<Clock3 className="h-4 w-4 text-teal-600" />}
-          label="Last Ping"
-          value={location ? formatRelativeAge(location.receivedAt, nowMs) : "Waiting..."}
-          sub={location ? new Date(location.receivedAt).toLocaleTimeString() : undefined}
-        />
-        <TelemetryTile
-          icon={<Radio className="h-4 w-4 text-teal-600" />}
-          label="Bus / Unit ID"
-          value={location?.id ?? "Unassigned"}
-          sub="LilyGO T-Beam"
-        />
-        <TelemetryTile
-          icon={<Satellite className="h-4 w-4 text-teal-600" />}
-          label="GPS Satellites"
-          value={sats !== null ? `${sats} locked` : "Searching"}
-          trailing={<SignalBarsIcon satellites={sats} />}
-        />
-        <TelemetryTile
-          icon={<Wifi className="h-4 w-4 text-teal-600" />}
-          label="Stream Link"
-          value={status === "LIVE" ? "Realtime" : status}
-          sub="Supabase WS"
-        />
+      {/* Main Rider ETA Box (~40px big type!) */}
+      {!hasLiveDevice ? (
+        <div className="rounded-2xl border border-slate-200 bg-slate-50 p-4">
+          <p className="m-0 text-base font-bold text-slate-800">{t.noDeviceOnRoute}</p>
+          <p className="mt-1 mb-0 text-sm text-slate-600">
+            {activeRoute.origin} {activeRoute.direction === "bidirectional" ? "↔" : "→"}{" "}
+            {activeRoute.destination}
+          </p>
+        </div>
+      ) : isFresh && eta ? (
+        <div className="rounded-2xl border border-emerald-200 bg-emerald-50/70 p-4">
+          <p className="m-0 text-xs font-bold uppercase tracking-wider text-emerald-800">
+            {selectedStop.name}
+          </p>
+          <div className="mt-1 flex items-baseline gap-2">
+            <span className="text-[40px] leading-none font-extrabold tracking-tight text-slate-900">
+              {eta.minutes} {t.min}
+            </span>
+            <span className="text-sm font-bold text-slate-700">
+              • {eta.stopsAway === 0 ? "At stop" : `${eta.stopsAway} ${t.stopsAway}`}
+            </span>
+          </div>
+          <p className="mt-2 mb-0 flex items-center gap-1.5 text-sm font-semibold text-emerald-900">
+            <Clock className="h-4 w-4" />
+            Bus {activeRoute.routeNo} {t.arrivesIn} {eta.minutes} {t.min} · {t.updatedAgo}{" "}
+            {ageInfo.label}
+          </p>
+        </div>
+      ) : isStale ? (
+        <div className="rounded-2xl border border-amber-200 bg-amber-50 p-4">
+          <p className="m-0 text-base font-extrabold text-[#b45309]">
+            {t.lastSeenPrefix} {ageInfo.label}
+          </p>
+          <p className="mt-1 mb-0 text-sm font-medium text-amber-900">
+            {t.arrivalMayBeWrong}
+          </p>
+        </div>
+      ) : (
+        <div className="rounded-2xl border border-slate-200 bg-slate-50 p-4">
+          <p className="m-0 text-base font-bold text-[#4b5563]">
+            {t.statusOffline} — {t.noDeviceOnRoute}
+          </p>
+        </div>
+      )}
+
+      {/* Stop Summary */}
+      <div className="flex items-center gap-3 rounded-2xl border border-slate-200 bg-slate-50/80 px-4 py-3">
+        <MapPin className="h-5 w-5 shrink-0 text-[#0f766e]" />
+        <div className="min-w-0">
+          <p className="m-0 text-xs font-bold uppercase tracking-wide text-slate-500">
+            {t.nearestStop}
+          </p>
+          <p className="m-0 truncate text-base font-bold text-slate-900">{selectedStop.name}</p>
+        </div>
+      </div>
+
+      {/* 48px Touch-Friendly Rider Actions */}
+      <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
+        <Link
+          to="/alerts"
+          className="inline-flex min-h-[48px] items-center justify-center gap-2 rounded-2xl bg-[#0f766e] px-4 text-sm font-bold text-white shadow-sm transition hover:bg-[#115e59] active:scale-[0.98]"
+        >
+          <Bell className="h-4 w-4" />
+          {t.alertMe}
+        </Link>
+
+        <button
+          type="button"
+          onClick={() => void handleShare()}
+          className="inline-flex min-h-[48px] items-center justify-center gap-2 rounded-2xl border border-slate-300 bg-white px-4 text-sm font-bold text-slate-800 transition hover:border-[#0f766e] hover:text-[#0f766e] active:scale-[0.98]"
+        >
+          {shared ? <Check className="h-4 w-4 text-emerald-700" /> : <Share2 className="h-4 w-4" />}
+          {shared ? "Copied link" : t.shareMyBus}
+        </button>
       </div>
     </aside>
-  );
-}
-
-function TelemetryTile({
-  icon,
-  label,
-  value,
-  sub,
-  trailing,
-}: {
-  icon: ReactNode;
-  label: string;
-  value: string;
-  sub?: string;
-  trailing?: ReactNode;
-}) {
-  return (
-    <div className="rounded-2xl border border-slate-200/80 bg-white p-3.5 shadow-2xs transition-all hover:border-teal-200 hover:shadow-sm">
-      <div className="flex items-center justify-between gap-2">
-        <span className="grid h-7 w-7 place-items-center rounded-lg bg-teal-50">
-          {icon}
-        </span>
-        {trailing}
-      </div>
-      <p className="mt-2.5 mb-0 text-[10px] font-bold uppercase tracking-[0.08em] text-slate-400">
-        {label}
-      </p>
-      <p className="mt-0.5 mb-0 truncate text-[13px] font-bold text-slate-900">{value}</p>
-      {sub && <p className="mt-0.5 mb-0 truncate text-[11px] text-slate-500">{sub}</p>}
-    </div>
   );
 }

@@ -1,98 +1,189 @@
+import { useEffect, useState, type ReactNode } from "react";
 import { Link, useRouterState } from "@tanstack/react-router";
-import { BusFront, Compass, MapPinned, Route as RouteIcon, UserRound } from "lucide-react";
-import type { ReactNode } from "react";
+import { Bell, BusFront, Home, Menu } from "lucide-react";
 import { BrandBusRadarIcon } from "./Icons";
+import { COPY, getSavedLang, saveLang, type Lang } from "@/lib/i18n";
+import { formatDataAge } from "@/hooks/useRiderPrefs";
+import type { TrackerLocation, TrackerStatus } from "@/types/telemetry";
 
-const links = [
-  { to: "/tracking", matchPaths: ["/", "/tracking"], label: "Live Map", shortLabel: "Map", icon: MapPinned },
-  { to: "/transport", matchPaths: ["/transport"], label: "Nearby Buses", shortLabel: "Buses", icon: BusFront },
-  { to: "/routes", matchPaths: ["/routes"], label: "Plan Route", shortLabel: "Routes", icon: RouteIcon },
-  { to: "/account", matchPaths: ["/account"], label: "Account", shortLabel: "Account", icon: UserRound },
-] as const;
-
-export function AppShell({ children }: { children: ReactNode }) {
+export function AppShell({
+  children,
+  trackerStatus,
+  trackerLocation,
+  lang: controlledLang,
+  onLangChange,
+}: {
+  children: ReactNode;
+  trackerStatus?: TrackerStatus;
+  trackerLocation?: TrackerLocation | null;
+  lang?: Lang;
+  onLangChange?: (lang: Lang) => void;
+}) {
   const pathname = useRouterState({ select: (state) => state.location.pathname });
+  const [internalLang, setInternalLang] = useState<Lang>("en");
+  const [nowMs, setNowMs] = useState(() => Date.now());
+
+  useEffect(() => {
+    setInternalLang(getSavedLang());
+    const t = window.setInterval(() => setNowMs(Date.now()), 5000);
+    const onPrefs = () => setInternalLang(getSavedLang());
+    window.addEventListener("rideradar-prefs-change", onPrefs);
+    return () => {
+      window.clearInterval(t);
+      window.removeEventListener("rideradar-prefs-change", onPrefs);
+    };
+  }, []);
+
+  const lang = controlledLang ?? internalLang;
+  const t = COPY[lang];
+
+  const handleLang = (next: Lang) => {
+    setInternalLang(next);
+    saveLang(next);
+    onLangChange?.(next);
+    window.dispatchEvent(new CustomEvent("rideradar-prefs-change"));
+  };
+
+  // Single truthful status derived strictly from tracker state and position age (90s GTFS rule)
+  const ageInfo = formatDataAge(trackerLocation?.receivedAt, nowMs);
+  const isFreshLive = trackerStatus === "LIVE" && ageInfo.ageSec <= 90;
+  const isDelayed = Boolean(trackerLocation && !isFreshLive && trackerStatus !== "CONNECTING");
+
+  const statusPill = isFreshLive
+    ? {
+        label: `${t.statusLive} • ${ageInfo.label}`,
+        cls: "border-emerald-200 bg-emerald-50 text-emerald-800",
+        dotCls: "bg-emerald-600",
+      }
+    : trackerStatus === "CONNECTING"
+      ? {
+          label: t.statusChecking,
+          cls: "border-amber-200 bg-amber-50 text-[#b45309]",
+          dotCls: "bg-[#b45309]",
+        }
+      : isDelayed
+        ? {
+            label: `${t.statusDelayed} • ${ageInfo.label}`,
+            cls: "border-amber-200 bg-amber-50 text-[#b45309]",
+            dotCls: "bg-[#b45309]",
+          }
+        : {
+            label: t.statusOffline,
+            cls: "border-slate-300 bg-slate-100 text-[#4b5563]",
+            dotCls: "bg-[#4b5563]",
+          };
+
+  // Unified 4 tabs: identical names on desktop and mobile
+  const links = [
+    { to: "/tracking" as const, matchPaths: ["/", "/tracking"], label: t.navHome, icon: Home },
+    { to: "/routes" as const, matchPaths: ["/routes", "/transport"], label: t.navRoutes, icon: BusFront },
+    { to: "/alerts" as const, matchPaths: ["/alerts"], label: t.navAlerts, icon: Bell },
+    { to: "/account" as const, matchPaths: ["/account", "/operator"], label: t.navMore, icon: Menu },
+  ];
 
   return (
-    <div className="min-h-screen flex flex-col">
-      {/* Top Glassmorphic Navigation Bar */}
-      <header className="sticky top-0 z-[900] border-b border-slate-200/80 bg-white/85 backdrop-blur-xl">
-        <div className="mx-auto flex h-16 max-w-[1440px] items-center justify-between gap-4 px-4 sm:px-6 lg:px-8">
-          <Link to="/tracking" className="group flex items-center gap-3">
-            <span className="relative grid h-10 w-10 place-items-center rounded-xl bg-gradient-to-br from-emerald-500 to-teal-700 text-white shadow-md shadow-teal-600/25 transition-transform duration-300 group-hover:scale-105">
+    <div className="min-h-screen flex flex-col text-base">
+      <header className="sticky top-0 z-[900] border-b border-slate-200/80 bg-white/95 backdrop-blur-xl">
+        <div className="mx-auto flex h-16 max-w-[1280px] items-center justify-between gap-3 px-4 sm:px-6">
+          <Link to="/tracking" className="group flex items-center gap-2.5">
+            <span className="grid h-10 w-10 place-items-center rounded-xl bg-[#0f766e] text-white shadow-sm">
               <BrandBusRadarIcon className="h-6 w-6" />
             </span>
             <div className="leading-tight">
               <span className="block text-[17px] font-extrabold tracking-tight text-slate-900">
                 Rideradar
               </span>
-              <span className="block text-[10px] font-semibold uppercase tracking-[0.14em] text-teal-700">
-                Surat Smart Transit
+              <span className="block text-[11px] font-semibold text-[#0f766e]">
+                Surat Bus Tracker
               </span>
             </div>
           </Link>
 
-          <nav className="hidden md:flex items-center gap-1.5 rounded-2xl bg-slate-100/80 p-1 border border-slate-200/60" aria-label="Primary navigation">
+          <nav
+            className="hidden md:flex items-center gap-1 rounded-2xl bg-slate-100 p-1 border border-slate-200/70"
+            aria-label="Primary navigation"
+          >
             {links.map(({ to, matchPaths, label, icon: Icon }) => {
-              const isActive = (matchPaths as readonly string[]).includes(pathname);
+              const isActive = matchPaths.includes(pathname);
               return (
                 <Link
                   key={to}
                   to={to}
-                  className={`flex items-center gap-2 rounded-xl px-4 py-2 text-[13px] font-semibold transition-all duration-200 ${
+                  className={`flex min-h-[42px] items-center gap-2 rounded-xl px-4 py-2 text-sm font-bold transition-all ${
                     isActive
-                      ? "bg-white text-teal-700 shadow-sm ring-1 ring-slate-200/70"
-                      : "text-slate-600 hover:text-slate-900 hover:bg-white/60"
+                      ? "bg-white text-[#0f766e] shadow-xs ring-1 ring-slate-200"
+                      : "text-slate-600 hover:text-slate-900 hover:bg-white/70"
                   }`}
                 >
-                  <Icon className={`h-4 w-4 transition-transform duration-200 ${isActive ? "scale-110 text-teal-600" : ""}`} />
+                  <Icon className="h-4 w-4" />
                   <span>{label}</span>
                 </Link>
               );
             })}
           </nav>
 
-          <div className="flex items-center gap-2.5">
-            <div className="inline-flex items-center gap-2 rounded-full border border-emerald-200/80 bg-emerald-50/90 px-3 py-1.5 text-xs font-semibold text-emerald-800 shadow-xs">
-              <span className="live-dot-ring text-emerald-500" />
-              <span className="hidden sm:inline">Live GPS Network</span>
-              <span className="sm:hidden">Live</span>
-            </div>
-            <Link
-              to="/routes"
-              className="hidden lg:inline-flex items-center gap-1.5 rounded-full bg-slate-900 px-3.5 py-1.5 text-xs font-semibold text-white shadow-sm transition-all hover:bg-slate-800 active:scale-95"
+          <div className="flex items-center gap-2">
+            {/* Language Switcher: EN / GU / HI */}
+            <div
+              className="inline-flex items-center rounded-xl border border-slate-200 bg-slate-50 p-0.5"
+              role="group"
+              aria-label="Language"
             >
-              <Compass className="h-3.5 w-3.5 text-emerald-400" />
-              Find Bus
-            </Link>
+              {(
+                [
+                  { id: "en", label: "EN" },
+                  { id: "gu", label: "ગુજ" },
+                  { id: "hi", label: "हिं" },
+                ] as const
+              ).map((item) => (
+                <button
+                  key={item.id}
+                  type="button"
+                  onClick={() => handleLang(item.id)}
+                  className={`min-h-[34px] rounded-lg px-2 text-xs font-bold transition ${
+                    lang === item.id
+                      ? "bg-[#0f766e] text-white"
+                      : "text-slate-600 hover:text-slate-900"
+                  }`}
+                >
+                  {item.label}
+                </button>
+              ))}
+            </div>
+
+            {trackerStatus !== undefined && (
+              <div
+                className={`hidden sm:inline-flex items-center gap-2 rounded-full border px-3 py-1.5 text-xs font-bold ${statusPill.cls}`}
+              >
+                <span className={`h-2 w-2 rounded-full ${statusPill.dotCls}`} />
+                <span>{statusPill.label}</span>
+              </div>
+            )}
           </div>
         </div>
       </header>
 
-      {/* Main Content */}
-      <main className="mx-auto w-full max-w-[1440px] flex-1 px-4 pt-5 pb-24 sm:px-6 sm:pt-7 md:pb-12 lg:px-8">
+      <main className="mx-auto w-full max-w-[1280px] flex-1 px-4 pt-5 pb-24 sm:px-6 sm:pt-6 md:pb-12">
         {children}
       </main>
 
-      {/* Mobile Bottom Floating Dock Navigation (Uber/Rapido style) */}
+      {/* Unified Mobile Bottom Bar (same 4 names: Home, Routes, Alerts, More) */}
       <nav
-        className="fixed inset-x-3 bottom-3 z-[950] grid grid-cols-4 gap-1 rounded-2xl border border-slate-200/90 bg-white/92 p-1.5 shadow-xl shadow-slate-900/10 backdrop-blur-xl md:hidden"
+        className="fixed inset-x-2 bottom-2 z-[950] grid grid-cols-4 gap-1 rounded-2xl border border-slate-200 bg-white/96 p-1.5 shadow-xl shadow-slate-900/10 backdrop-blur-xl md:hidden"
         aria-label="Mobile navigation"
       >
-        {links.map(({ to, matchPaths, shortLabel, icon: Icon }) => {
-          const isActive = (matchPaths as readonly string[]).includes(pathname);
+        {links.map(({ to, matchPaths, label, icon: Icon }) => {
+          const isActive = matchPaths.includes(pathname);
           return (
             <Link
               key={to}
               to={to}
-              className={`flex flex-col items-center justify-center gap-1 rounded-xl py-2 text-[11px] font-semibold transition-all duration-200 ${
-                isActive
-                  ? "bg-teal-50 text-teal-700 shadow-xs"
-                  : "text-slate-500 hover:text-slate-800"
+              className={`flex min-h-[48px] flex-col items-center justify-center gap-0.5 rounded-xl py-1.5 text-xs font-bold transition ${
+                isActive ? "bg-teal-50 text-[#0f766e]" : "text-slate-600 hover:text-slate-900"
               }`}
             >
-              <Icon className={`h-[18px] w-[18px] transition-transform duration-200 ${isActive ? "scale-110 text-teal-600" : ""}`} />
-              <span>{shortLabel}</span>
+              <Icon className="h-5 w-5" />
+              <span>{label}</span>
             </Link>
           );
         })}

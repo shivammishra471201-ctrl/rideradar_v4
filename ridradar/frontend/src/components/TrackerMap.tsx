@@ -438,9 +438,9 @@ export function TrackerMap({
       </div>
 
       {/* Bottom Center/Left Legend Pill */}
-      <div className="pointer-events-none absolute left-14 bottom-4 z-[500] hidden sm:flex items-center gap-2 rounded-xl border border-white/60 bg-white/88 px-3 py-1.5 text-[11px] font-medium text-slate-600 shadow-md backdrop-blur-md">
-        <Compass className="h-3.5 w-3.5 text-teal-600" />
-        <span>Surat Live Corridor • 60fps Smooth Bus Tracking</span>
+      <div className="pointer-events-none absolute left-14 bottom-4 z-[500] hidden sm:flex items-center gap-2 rounded-xl border border-white/60 bg-white/88 px-3 py-1.5 text-xs font-semibold text-slate-600 shadow-md backdrop-blur-md">
+        <Compass className="h-3.5 w-3.5 text-[#0f766e]" />
+        <span>Surat Bus Map</span>
       </div>
     </div>
   );
