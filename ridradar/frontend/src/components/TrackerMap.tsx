@@ -8,7 +8,7 @@ import { buildBusMarkerHtml } from "./Icons";
 
 export const SURAT_CENTER: [number, number] = [21.1702, 72.8311];
 
-type MapStyleId = "clean" | "street" | "satellite" | "night";
+type MapStyleId = "clean" | "street" | "topo" | "satellite" | "night";
 
 const MAP_STYLES: Record<
   MapStyleId,
@@ -33,6 +33,12 @@ const MAP_STYLES: Record<
     attribution: "© OpenStreetMap contributors",
     maxNativeZoom: 19,
   },
+  topo: {
+    label: "Topo",
+    url: "https://{s}.tile.opentopomap.org/{z}/{x}/{y}.png",
+    attribution: "© OpenTopoMap (CC-BY-SA)",
+    maxNativeZoom: 17,
+  },
   satellite: {
     label: "Satellite",
     url: "https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}",
@@ -47,6 +53,33 @@ const MAP_STYLES: Record<
     maxNativeZoom: 19,
   },
 };
+
+function haversineMeters(
+  lat1: number,
+  lng1: number,
+  lat2: number,
+  lng2: number
+): number {
+  const R = 6371000;
+  const toRad = (d: number) => (d * Math.PI) / 180;
+  const dLat = toRad(lat2 - lat1);
+  const dLng = toRad(lng2 - lng1);
+  const a =
+    Math.sin(dLat / 2) ** 2 +
+    Math.cos(toRad(lat1)) * Math.cos(toRad(lat2)) * Math.sin(dLng / 2) ** 2;
+  return 2 * R * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+}
+
+function compassDirection(
+  fromLat: number,
+  fromLng: number,
+  toLat: number,
+  toLng: number
+): string {
+  const brng = computeBearing([fromLat, fromLng], [toLat, toLng]);
+  const dirs = ["North", "NE", "East", "SE", "South", "SW", "West", "NW"];
+  return dirs[Math.round(brng / 45) % 8];
+}
 
 function computeBearing(from: [number, number], to: [number, number]): number {
   const toRad = (deg: number) => (deg * Math.PI) / 180;
@@ -70,12 +103,33 @@ function easeInOutQuad(t: number): number {
   return t < 0.5 ? 2 * t * t : 1 - Math.pow(-2 * t + 2, 2) / 2;
 }
 
+export type MapPoint = {
+  id?: string;
+  name: string;
+  lat: number;
+  lng: number;
+};
+
+export type HighlightedRoute = {
+  label: string;
+  color?: string;
+  stops: MapPoint[];
+};
+
 export function TrackerMap({
   location,
   status = "CONNECTING",
+  userLocation = null,
+  nearestStop = null,
+  highlightedRoute = null,
+  showDefaultBrtsStops = true,
 }: {
   location: TrackerLocation | null;
   status?: TrackerStatus;
+  userLocation?: { lat: number; lng: number } | null;
+  nearestStop?: MapPoint | null;
+  highlightedRoute?: HighlightedRoute | null;
+  showDefaultBrtsStops?: boolean;
 }) {
   const mapNode = useRef<HTMLDivElement>(null);
   const mapRef = useRef<L.Map | null>(null);
@@ -83,6 +137,8 @@ export function TrackerMap({
   const markerRef = useRef<L.Marker | null>(null);
   const trailLineRef = useRef<L.Polyline | null>(null);
   const trailPointsRef = useRef<[number, number][]>([]);
+  const routeLayerRef = useRef<L.LayerGroup | null>(null);
+  const userLayerRef = useRef<L.LayerGroup | null>(null);
 
   const animFrameRef = useRef<number | null>(null);
   const currentPosRef = useRef<[number, number] | null>(null);
@@ -107,6 +163,10 @@ export function TrackerMap({
           setAutoFollow(parsed.autoFollow);
           autoFollowRef.current = parsed.autoFollow;
         }
+      }
+      const savedStyle = window.localStorage.getItem("rideradar_map_style_v1") as MapStyleId | null;
+      if (savedStyle && savedStyle in MAP_STYLES) {
+        setMapStyle(savedStyle);
       }
     } catch {
       // ignore storage errors
@@ -157,18 +217,23 @@ export function TrackerMap({
         .addTo(map);
 
       // Lightweight Surat BRTS stop pins for instant spatial context
-      for (const stop of SURAT_STOPS) {
-        leaflet
-          .circleMarker([stop.lat, stop.lng], {
-            radius: 5,
-            color: "#ffffff",
-            weight: 2,
-            fillColor: "#0f766e",
-            fillOpacity: 0.85,
-          })
-          .bindTooltip(stop.name, { direction: "top", offset: [0, -6] })
-          .addTo(map);
+      if (showDefaultBrtsStops) {
+        for (const stop of SURAT_STOPS) {
+          leaflet
+            .circleMarker([stop.lat, stop.lng], {
+              radius: 4.5,
+              color: "#ffffff",
+              weight: 1.5,
+              fillColor: "#0f766e",
+              fillOpacity: 0.72,
+            })
+            .bindTooltip(stop.name, { direction: "top", offset: [0, -6] })
+            .addTo(map);
+        }
       }
+
+      routeLayerRef.current = leaflet.layerGroup().addTo(map);
+      userLayerRef.current = leaflet.layerGroup().addTo(map);
 
       trailLineRef.current = leaflet
         .polyline([], {
@@ -194,9 +259,164 @@ export function TrackerMap({
       mapRef.current = null;
       markerRef.current = null;
       trailLineRef.current = null;
+      routeLayerRef.current = null;
+      userLayerRef.current = null;
       tileLayerRef.current = null;
     };
   }, []);
+
+  // Draw selected bus route corridor & stops on map
+  useEffect(() => {
+    if (!mapReady || !mapRef.current || !routeLayerRef.current) return;
+    void import("leaflet").then(({ default: leaflet }) => {
+      const map = mapRef.current;
+      const layer = routeLayerRef.current;
+      if (!map || !layer) return;
+
+      layer.clearLayers();
+      if (!highlightedRoute || highlightedRoute.stops.length === 0) return;
+
+      const routeColor = highlightedRoute.color ?? "#0f766e";
+      const latlngs = highlightedRoute.stops.map(
+        (s) => [s.lat, s.lng] as [number, number]
+      );
+
+      if (latlngs.length >= 2) {
+        leaflet
+          .polyline(latlngs, {
+            color: "#ffffff",
+            weight: 9,
+            opacity: 0.9,
+            lineCap: "round",
+            lineJoin: "round",
+          })
+          .addTo(layer);
+
+        leaflet
+          .polyline(latlngs, {
+            color: routeColor,
+            weight: 5,
+            opacity: 0.95,
+            lineCap: "round",
+            lineJoin: "round",
+          })
+          .bindTooltip(highlightedRoute.label, { sticky: true })
+          .addTo(layer);
+      }
+
+      highlightedRoute.stops.forEach((stop, idx) => {
+        const isFirst = idx === 0;
+        const isLast = idx === highlightedRoute.stops.length - 1;
+        leaflet
+          .circleMarker([stop.lat, stop.lng], {
+            radius: isFirst || isLast ? 8 : 6,
+            color: "#ffffff",
+            weight: 2.5,
+            fillColor: isFirst ? "#059669" : isLast ? "#dc2626" : routeColor,
+            fillOpacity: 1,
+          })
+          .bindTooltip(
+            `${idx + 1}. ${stop.name}${isFirst ? " (Start)" : isLast ? " (End)" : ""}`,
+            { direction: "top", offset: [0, -8] }
+          )
+          .addTo(layer);
+      });
+
+      if (!location && latlngs.length >= 2) {
+        map.fitBounds(leaflet.latLngBounds(latlngs), {
+          padding: [42, 42],
+          maxZoom: 14,
+          animate: true,
+        });
+      }
+    });
+  }, [highlightedRoute, mapReady, location]);
+
+  // Draw optional user location + nearest BRTS stop + walking direction path
+  useEffect(() => {
+    if (!mapReady || !mapRef.current || !userLayerRef.current) return;
+    void import("leaflet").then(({ default: leaflet }) => {
+      const map = mapRef.current;
+      const layer = userLayerRef.current;
+      if (!map || !layer) return;
+
+      layer.clearLayers();
+      if (!userLocation) return;
+
+      const userLatLng: [number, number] = [userLocation.lat, userLocation.lng];
+
+      const userIcon = leaflet.divIcon({
+        className: "user-location-pin",
+        html: `
+          <div style="position:relative;width:24px;height:24px;display:grid;place-items:center;">
+            <span style="position:absolute;inset:-6px;border-radius:9999px;background:rgba(37,99,235,0.22);border:1.5px solid rgba(37,99,235,0.5);"></span>
+            <span style="width:14px;height:14px;border-radius:9999px;background:#2563eb;border:2.5px solid #fff;box-shadow:0 2px 6px rgba(15,23,42,0.35);"></span>
+          </div>
+        `,
+        iconSize: [24, 24],
+        iconAnchor: [12, 12],
+      });
+
+      leaflet
+        .marker(userLatLng, { icon: userIcon })
+        .bindTooltip("Your location", { direction: "top", offset: [0, -10] })
+        .addTo(layer);
+
+      if (nearestStop) {
+        const stopLatLng: [number, number] = [nearestStop.lat, nearestStop.lng];
+        const meters = Math.round(
+          haversineMeters(
+            userLocation.lat,
+            userLocation.lng,
+            nearestStop.lat,
+            nearestStop.lng
+          )
+        );
+        const walkMins = Math.max(1, Math.round(meters / 75));
+        const dir = compassDirection(
+          userLocation.lat,
+          userLocation.lng,
+          nearestStop.lat,
+          nearestStop.lng
+        );
+
+        leaflet
+          .polyline([userLatLng, stopLatLng], {
+            color: "#2563eb",
+            weight: 4,
+            opacity: 0.9,
+            dashArray: "7 7",
+          })
+          .bindTooltip(
+            `Walk ${dir} • ${meters >= 1000 ? `${(meters / 1000).toFixed(1)} km` : `${meters} m`} (~${walkMins} min)`,
+            { permanent: true, direction: "center" }
+          )
+          .addTo(layer);
+
+        leaflet
+          .circleMarker(stopLatLng, {
+            radius: 10,
+            color: "#ffffff",
+            weight: 3,
+            fillColor: "#2563eb",
+            fillOpacity: 1,
+          })
+          .bindPopup(
+            `<div style="font-family:'Plus Jakarta Sans',sans-serif;font-size:12px;">
+              <strong>Nearest BRTS Stop:</strong><br/>${nearestStop.name}<br/>
+              <span style="color:#2563eb;font-weight:700;">Head ${dir} • ${meters >= 1000 ? `${(meters / 1000).toFixed(1)} km` : `${meters} m`} (~${walkMins} min walk)</span>
+            </div>`
+          )
+          .addTo(layer);
+
+        map.fitBounds(leaflet.latLngBounds([userLatLng, stopLatLng]), {
+          padding: [56, 56],
+          maxZoom: 16,
+          animate: true,
+        });
+      }
+    });
+  }, [userLocation, nearestStop, mapReady]);
 
   // Switch basemap tiles smoothly
   useEffect(() => {
@@ -415,7 +635,14 @@ export function TrackerMap({
             <button
               key={id}
               type="button"
-              onClick={() => setMapStyle(id)}
+              onClick={() => {
+                setMapStyle(id);
+                try {
+                  window.localStorage.setItem("rideradar_map_style_v1", id);
+                } catch {
+                  // ignore storage errors
+                }
+              }}
               className={`min-h-[32px] rounded-xl px-2.5 py-1 text-xs font-bold transition ${
                 mapStyle === id
                   ? "bg-slate-900 text-white"
@@ -452,6 +679,27 @@ export function TrackerMap({
           </button>
         )}
 
+        {highlightedRoute && highlightedRoute.stops.length >= 2 && (
+          <button
+            type="button"
+            onClick={() => {
+              void import("leaflet").then(({ default: leaflet }) => {
+                if (!mapRef.current) return;
+                setAutoFollow(false);
+                autoFollowRef.current = false;
+                const bounds = leaflet.latLngBounds(
+                  highlightedRoute.stops.map((s) => [s.lat, s.lng] as [number, number])
+                );
+                mapRef.current.fitBounds(bounds, { padding: [42, 42], maxZoom: 14, animate: true });
+              });
+            }}
+            className="pointer-events-auto inline-flex min-h-[44px] items-center gap-1.5 rounded-2xl border border-white/70 bg-white/94 px-3.5 text-xs font-bold text-slate-800 shadow-lg backdrop-blur-md transition hover:border-[#0f766e] hover:text-[#0f766e] active:scale-95"
+          >
+            <Compass className="h-3.5 w-3.5 text-[#0f766e]" />
+            Fit route
+          </button>
+        )}
+
         <button
           type="button"
           onClick={() => {
@@ -475,7 +723,7 @@ export function TrackerMap({
       {/* Bottom Left Label */}
       <div className="pointer-events-none absolute left-14 bottom-4 z-[500] hidden sm:flex items-center gap-2 rounded-xl border border-white/60 bg-white/90 px-3 py-1.5 text-xs font-semibold text-slate-600 shadow-md backdrop-blur-md">
         <Compass className="h-3.5 w-3.5 text-[#0f766e]" />
-        <span>Surat Bus Map</span>
+        <span>{highlightedRoute ? highlightedRoute.label : "Surat Bus Map"}</span>
       </div>
     </div>
   );

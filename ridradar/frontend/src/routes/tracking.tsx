@@ -2,10 +2,13 @@ import { useEffect, useMemo, useState } from "react";
 import { createFileRoute, Link, useSearch } from "@tanstack/react-router";
 import {
   AlertTriangle,
+  ArrowLeftRight,
   BusFront,
+  Compass,
   LocateFixed,
   Map as MapIcon,
   MapPin,
+  PiggyBank,
   Search,
   Star,
   X,
@@ -14,9 +17,13 @@ import { AppShell } from "@/components/AppShell";
 import { TrackerMap } from "@/components/TrackerMap";
 import { TrackerPanel } from "@/components/TrackerPanel";
 import {
+  distanceKm,
   estimateEtaMinutes,
+  estimateTripSavings,
   findRouteByParam,
+  findRoutesBetweenStops,
   getNearestStop,
+  getRouteStops,
   SURAT_BRTS_ROUTES,
   SURAT_STOPS,
 } from "@/data/suratBrts";
@@ -42,6 +49,10 @@ export function TrackerPage() {
   );
   const [showMap, setShowMap] = useState(true);
   const [locError, setLocError] = useState(false);
+  const [userCoords, setUserCoords] = useState<{ lat: number; lng: number } | null>(null);
+  const [fromStopId, setFromStopId] = useState<string>(prefs.selectedStopId || "svnit");
+  const [toStopId, setToStopId] = useState<string>("surat-station");
+  const [tripOpen, setTripOpen] = useState(true);
   const [nowMs, setNowMs] = useState(() => Date.now());
   const [isOfflineNet, setIsOfflineNet] = useState(false);
 
@@ -102,18 +113,60 @@ export function TrackerPage() {
     }
     navigator.geolocation.getCurrentPosition(
       (pos) => {
-        const nearest = getNearestStop(
-          pos.coords.latitude,
-          pos.coords.longitude
-        );
+        const coords = { lat: pos.coords.latitude, lng: pos.coords.longitude };
+        setUserCoords(coords);
+        const nearest = getNearestStop(coords.lat, coords.lng);
         prefs.setSelectedStopId(nearest.stop.id);
+        setFromStopId(nearest.stop.id);
       },
       () => {
         setLocError(true);
       },
-      { enableHighAccuracy: false, timeout: 5000 }
+      { enableHighAccuracy: false, timeout: 6000 }
     );
   };
+
+  const nearestInfo = useMemo(() => {
+    if (!userCoords) return null;
+    return getNearestStop(userCoords.lat, userCoords.lng);
+  }, [userCoords]);
+
+  const activeRouteStops = useMemo(
+    () => getRouteStops(activeRoute),
+    [activeRoute]
+  );
+
+  const fromStop = useMemo(
+    () => SURAT_STOPS.find((s) => s.id === fromStopId) ?? SURAT_STOPS[1],
+    [fromStopId]
+  );
+  const toStop = useMemo(
+    () => SURAT_STOPS.find((s) => s.id === toStopId) ?? SURAT_STOPS[0],
+    [toStopId]
+  );
+
+  const tripRoutes = useMemo(
+    () => findRoutesBetweenStops(fromStop.id, toStop.id),
+    [fromStop.id, toStop.id]
+  );
+
+  const tripSavings = useMemo(() => {
+    const km = distanceKm(fromStop.lat, fromStop.lng, toStop.lat, toStop.lng) * 1.25;
+    return estimateTripSavings(Math.max(1.5, km));
+  }, [fromStop, toStop]);
+
+  const activeRouteSavings = useMemo(() => {
+    let totalKm = 0;
+    for (let i = 1; i < activeRouteStops.length; i++) {
+      totalKm += distanceKm(
+        activeRouteStops[i - 1].lat,
+        activeRouteStops[i - 1].lng,
+        activeRouteStops[i].lat,
+        activeRouteStops[i].lng
+      );
+    }
+    return estimateTripSavings(Math.max(3, totalKm));
+  }, [activeRouteStops]);
 
   // Single truthful status + 90-second GTFS freshness rule
   const ageInfo = formatDataAge(tracker.location?.receivedAt, nowMs);
@@ -223,14 +276,25 @@ export function TrackerPage() {
               <MapPin className="h-4 w-4 text-[#0f766e]" />
               {t.nearestStop}
             </span>
-            <button
-              type="button"
-              onClick={handleFindNearMe}
-              className="inline-flex min-h-[40px] items-center gap-1.5 rounded-xl bg-teal-50 px-3 text-xs font-bold text-[#0f766e] transition hover:bg-teal-100"
-            >
-              <LocateFixed className="h-4 w-4" />
-              {t.nearMe}
-            </button>
+            <div className="flex items-center gap-1.5">
+              {userCoords && (
+                <button
+                  type="button"
+                  onClick={() => setUserCoords(null)}
+                  className="inline-flex min-h-[36px] items-center rounded-xl border border-slate-200 bg-slate-50 px-2.5 text-xs font-semibold text-slate-600 hover:bg-slate-100"
+                >
+                  Clear pin
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={handleFindNearMe}
+                className="inline-flex min-h-[40px] items-center gap-1.5 rounded-xl bg-teal-50 px-3 text-xs font-bold text-[#0f766e] transition hover:bg-teal-100"
+              >
+                <LocateFixed className="h-4 w-4" />
+                {t.nearMe}
+              </button>
+            </div>
           </div>
 
           <div className="mt-2.5">
@@ -246,6 +310,23 @@ export function TrackerPage() {
                 </option>
               ))}
             </select>
+            {nearestInfo && userCoords && (
+              <div className="mt-2.5 flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-blue-200 bg-blue-50/80 px-3 py-2 text-xs">
+                <span className="font-bold text-blue-900">
+                  Nearest: {nearestInfo.stop.name} ({nearestInfo.km.toFixed(1)} km • ~
+                  {Math.max(1, Math.round((nearestInfo.km * 1000) / 75))} min walk)
+                </span>
+                <a
+                  href={`https://www.google.com/maps/dir/?api=1&origin=${userCoords.lat},${userCoords.lng}&destination=${nearestInfo.stop.lat},${nearestInfo.stop.lng}&travelmode=walking`}
+                  target="_blank"
+                  rel="noreferrer"
+                  className="inline-flex items-center gap-1 font-extrabold text-blue-700 hover:underline"
+                >
+                  <Compass className="h-3.5 w-3.5" />
+                  Walk directions
+                </a>
+              </div>
+            )}
             {locError && (
               <p className="mt-1.5 mb-0 text-xs font-semibold text-[#b45309]">
                 {t.chooseStop}
@@ -303,6 +384,133 @@ export function TrackerPage() {
         </section>
       </div>
 
+      {/* From -> To Stop Trip Finder & Public Transit Cost Savings */}
+      <section className="mb-5 rounded-3xl border border-slate-200 bg-white p-4 shadow-xs sm:p-5">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <span className="text-xs font-extrabold uppercase tracking-wider text-[#0f766e]">
+              Plan Your Ride • From → To
+            </span>
+            <p className="mt-0.5 mb-0 text-xs text-slate-500">
+              Pick boarding and destination stops to see matching BRTS buses & savings vs Auto.
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={() => setTripOpen((prev) => !prev)}
+            className="min-h-[34px] rounded-xl border border-slate-200 bg-slate-50 px-3 text-xs font-bold text-slate-700 hover:bg-slate-100"
+          >
+            {tripOpen ? "Hide planner" : "Plan trip"}
+          </button>
+        </div>
+
+        {tripOpen && (
+          <div className="mt-3 space-y-3">
+            <div className="grid grid-cols-1 items-center gap-2 sm:grid-cols-[1fr_auto_1fr]">
+              <select
+                aria-label="From stop"
+                value={fromStop.id}
+                onChange={(e) => {
+                  setFromStopId(e.target.value);
+                  prefs.setSelectedStopId(e.target.value);
+                }}
+                className="min-h-[46px] w-full rounded-2xl border border-slate-300 bg-slate-50 px-3.5 text-sm font-bold text-slate-900 outline-none focus:border-[#0f766e] focus:bg-white"
+              >
+                {SURAT_STOPS.map((s) => (
+                  <option key={s.id} value={s.id}>
+                    From: {s.name}
+                  </option>
+                ))}
+              </select>
+
+              <button
+                type="button"
+                onClick={() => {
+                  const prevFrom = fromStopId;
+                  setFromStopId(toStopId);
+                  setToStopId(prevFrom);
+                }}
+                aria-label="Swap stops"
+                className="grid h-10 w-10 place-items-center justify-self-center rounded-xl border border-slate-200 bg-slate-50 text-slate-700 transition hover:border-[#0f766e] hover:text-[#0f766e]"
+              >
+                <ArrowLeftRight className="h-4 w-4" />
+              </button>
+
+              <select
+                aria-label="To stop"
+                value={toStop.id}
+                onChange={(e) => setToStopId(e.target.value)}
+                className="min-h-[46px] w-full rounded-2xl border border-slate-300 bg-slate-50 px-3.5 text-sm font-bold text-slate-900 outline-none focus:border-[#0f766e] focus:bg-white"
+              >
+                {SURAT_STOPS.map((s) => (
+                  <option key={s.id} value={s.id}>
+                    To: {s.name}
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-emerald-200 bg-emerald-50/75 px-4 py-2.5">
+              <div className="flex items-center gap-2.5">
+                <span className="grid h-9 w-9 shrink-0 place-items-center rounded-xl bg-emerald-600 text-white">
+                  <PiggyBank className="h-4 w-4" />
+                </span>
+                <div className="text-xs">
+                  <p className="m-0 font-extrabold text-emerald-950">
+                    Save ~{tripSavings.savedPercent}% (₹{tripSavings.savedInr} saved) by choosing BRTS
+                  </p>
+                  <p className="m-0 font-medium text-emerald-800">
+                    ~{tripSavings.km.toFixed(1)} km trip • BRTS ~₹{tripSavings.busFareInr} vs Auto/Cab ~₹
+                    {tripSavings.autoFareInr}
+                  </p>
+                </div>
+              </div>
+              <span className="rounded-full bg-white px-2.5 py-1 text-[11px] font-bold text-emerald-800 ring-1 ring-emerald-200">
+                {tripRoutes.length} {tripRoutes.length === 1 ? "bus" : "buses"} on this corridor
+              </span>
+            </div>
+
+            {tripRoutes.length > 0 ? (
+              <div className="flex flex-wrap gap-2">
+                {tripRoutes.slice(0, 6).map((r) => {
+                  const isSel = r.routeKey === activeRoute.routeKey;
+                  const rIsLive =
+                    Boolean(r.liveUnitId) &&
+                    tracker.status === "LIVE" &&
+                    ageInfo.ageSec <= 90;
+                  return (
+                    <button
+                      key={r.id}
+                      type="button"
+                      onClick={() => setSelectedRouteKey(r.routeKey)}
+                      className={`inline-flex min-h-[42px] items-center gap-2 rounded-2xl border px-3 text-xs font-bold transition ${
+                        isSel
+                          ? "border-[#0f766e] bg-[#0f766e] text-white"
+                          : "border-slate-200 bg-slate-50 text-slate-800 hover:border-[#0f766e]"
+                      }`}
+                    >
+                      <span>Bus {r.routeNo}</span>
+                      <span className={isSel ? "text-teal-100" : "text-slate-500"}>
+                        {r.origin} ↔ {r.destination}
+                      </span>
+                      {rIsLive && (
+                        <span className="rounded-full bg-emerald-500 px-1.5 py-0.5 text-[10px] font-extrabold text-white">
+                          LIVE
+                        </span>
+                      )}
+                    </button>
+                  );
+                })}
+              </div>
+            ) : (
+              <p className="m-0 text-xs font-semibold text-slate-500">
+                No single direct bus between these two stops — pick an interchange stop or search bus number above.
+              </p>
+            )}
+          </div>
+        )}
+      </section>
+
       {/* HERO ETA ANSWER ABOVE THE MAP (~40px big type, visible in <3s!) */}
       <section className="mb-5 rounded-3xl border border-slate-200 bg-white p-5 shadow-md sm:p-6">
         <div className="flex flex-wrap items-start justify-between gap-4">
@@ -319,7 +527,34 @@ export function TrackerPage() {
                   {activeRoute.note}
                 </span>
               )}
+              <span className="rounded-full bg-emerald-50 px-2.5 py-0.5 text-xs font-bold text-emerald-800 ring-1 ring-emerald-200">
+                Full corridor ~{activeRouteSavings.km.toFixed(1)} km • Save {activeRouteSavings.savedPercent}% vs Auto
+              </span>
             </div>
+
+            {activeRouteStops.length > 0 && (
+              <div className="mt-2.5 flex flex-wrap items-center gap-1.5 text-xs text-slate-600">
+                <span className="font-bold text-slate-700">Path:</span>
+                {activeRouteStops.map((s, idx) => (
+                  <span key={`${s.id}-${idx}`} className="inline-flex items-center gap-1">
+                    <button
+                      type="button"
+                      onClick={() => prefs.setSelectedStopId(s.id)}
+                      className={`rounded-lg px-2 py-0.5 font-semibold transition ${
+                        s.id === selectedStop.id
+                          ? "bg-[#0f766e] text-white"
+                          : "bg-slate-100 text-slate-700 hover:bg-slate-200"
+                      }`}
+                    >
+                      {s.name}
+                    </button>
+                    {idx < activeRouteStops.length - 1 && (
+                      <span className="text-slate-400">→</span>
+                    )}
+                  </span>
+                ))}
+              </div>
+            )}
 
             {/* Big 40px ETA Display */}
             <div className="mt-3">
@@ -398,6 +633,12 @@ export function TrackerPage() {
           <TrackerMap
             location={activeRoute.liveUnitId ? tracker.location : null}
             status={activeRoute.liveUnitId ? tracker.status : "OFFLINE"}
+            userLocation={userCoords}
+            nearestStop={nearestInfo?.stop ?? null}
+            highlightedRoute={{
+              label: `Bus ${activeRoute.routeNo}: ${activeRoute.origin} → ${activeRoute.destination}`,
+              stops: activeRouteStops,
+            }}
           />
           <TrackerPanel
             location={tracker.location}

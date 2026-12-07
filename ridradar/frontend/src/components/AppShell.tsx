@@ -1,6 +1,6 @@
 import { useEffect, useState, type ReactNode } from "react";
 import { Link, useRouterState } from "@tanstack/react-router";
-import { Bell, BusFront, Home, Menu } from "lucide-react";
+import { Bell, BusFront, GraduationCap, Home, Menu, School } from "lucide-react";
 import { BrandBusRadarIcon } from "./Icons";
 import { COPY, getSavedLang, saveLang, type Lang } from "@/lib/i18n";
 import { formatDataAge } from "@/hooks/useRiderPrefs";
@@ -81,6 +81,31 @@ export function AppShell({
     { to: "/account" as const, matchPaths: ["/account", "/operator"], label: t.navMore, icon: Menu },
   ];
 
+  // 3 Organisation Segments — each opens its own dedicated view
+  const segments = [
+    {
+      to: "/tracking" as const,
+      matchPaths: ["/", "/tracking", "/routes", "/transport", "/alerts", "/account", "/operator"],
+      label: "BRTS City",
+      badge: "55 routes",
+      icon: BusFront,
+    },
+    {
+      to: "/svnit" as const,
+      matchPaths: ["/svnit"],
+      label: "SVNIT Campus",
+      badge: "Shuttle",
+      icon: GraduationCap,
+    },
+    {
+      to: "/schools" as const,
+      matchPaths: ["/schools"],
+      label: "Schools",
+      badge: "Buses",
+      icon: School,
+    },
+  ];
+
   return (
     <div className="min-h-screen flex flex-col text-base">
       <header className="sticky top-0 z-[900] border-b border-slate-200/80 bg-white/95 backdrop-blur-xl">
@@ -159,6 +184,41 @@ export function AppShell({
                 <span>{statusPill.label}</span>
               </div>
             )}
+          </div>
+        </div>
+
+        {/* 3-Organisation Segment Switcher: BRTS / SVNIT / Schools */}
+        <div className="border-t border-slate-100 bg-slate-50/80">
+          <div className="mx-auto flex max-w-[1280px] items-center gap-2 overflow-x-auto px-4 py-2 sm:px-6">
+            <span className="hidden sm:inline text-[11px] font-bold uppercase tracking-wider text-slate-500">
+              Segment
+            </span>
+            <div className="inline-flex items-center gap-1.5" role="navigation" aria-label="Transit segments">
+              {segments.map(({ to, matchPaths, label, badge, icon: Icon }) => {
+                const isActive = matchPaths.includes(pathname);
+                return (
+                  <Link
+                    key={to}
+                    to={to}
+                    className={`inline-flex min-h-[34px] shrink-0 items-center gap-1.5 rounded-xl px-3 py-1 text-xs font-bold transition ${
+                      isActive
+                        ? "bg-[#0f766e] text-white shadow-xs"
+                        : "border border-slate-200/90 bg-white text-slate-700 hover:border-[#0f766e] hover:text-[#0f766e]"
+                    }`}
+                  >
+                    <Icon className="h-3.5 w-3.5" />
+                    <span>{label}</span>
+                    <span
+                      className={`rounded-md px-1.5 py-0.5 text-[10px] font-bold ${
+                        isActive ? "bg-white/20 text-white" : "bg-slate-100 text-slate-500"
+                      }`}
+                    >
+                      {badge}
+                    </span>
+                  </Link>
+                );
+              })}
+            </div>
           </div>
         </div>
       </header>
