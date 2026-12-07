@@ -100,6 +100,10 @@ export function TrackerPanel({
             <AlertTriangle className="h-3.5 w-3.5" />
             {t.statusDelayed}
           </span>
+        ) : status === "CONNECTING" ? (
+          <span className="inline-flex items-center gap-1.5 rounded-full bg-amber-50 px-3 py-1 text-xs font-bold text-[#b45309] ring-1 ring-amber-200">
+            {t.statusChecking}
+          </span>
         ) : (
           <span className="inline-flex items-center gap-1.5 rounded-full bg-slate-100 px-3 py-1 text-xs font-bold text-[#4b5563]">
             {t.statusOffline}
@@ -142,6 +146,12 @@ export function TrackerPanel({
           </p>
           <p className="mt-1 mb-0 text-sm font-medium text-amber-900">
             {t.arrivalMayBeWrong}
+          </p>
+        </div>
+      ) : status === "CONNECTING" ? (
+        <div className="rounded-2xl border border-amber-200 bg-amber-50 p-4">
+          <p className="m-0 text-base font-bold text-[#b45309]">
+            {t.statusChecking}...
           </p>
         </div>
       ) : (

@@ -57,12 +57,10 @@ function buildMapStyle(
   }
 
   const flavor = basemaps.namedFlavor(styleId === "night" ? "dark" : "light");
-  const spriteFlavor = styleId === "night" ? "dark" : "light";
 
   return {
     version: 8,
     glyphs: "https://protomaps.github.io/basemaps-assets/fonts/{fontstack}/{range}.pbf",
-    sprite: `https://protomaps.github.io/basemaps-assets/sprites/v4/${spriteFlavor}`,
     sources: {
       protomaps: {
         type: "vector",
@@ -234,11 +232,14 @@ export function TrackerMap({
       map.addControl(new ml.AttributionControl({ compact: true }), "bottom-left");
 
       // Automatic fallback to OSM raster if surat.pmtiles is missing or unreachable
-      map.on("error", (ev: { error?: { message?: string } }) => {
+      map.on("error", (ev: { sourceId?: string; error?: { message?: string } }) => {
         const msg = String(ev?.error?.message ?? "");
         if (
           !usingFallbackRef.current &&
-          (msg.includes("pmtiles") || msg.includes("404") || msg.includes("Failed to fetch"))
+          (ev?.sourceId === "protomaps" ||
+            msg.includes("pmtiles") ||
+            msg.includes("404") ||
+            msg.includes("Failed to fetch"))
         ) {
           usingFallbackRef.current = true;
           map.setStyle(buildOsmFallbackStyle());
@@ -263,6 +264,10 @@ export function TrackerMap({
 
       mapRef.current = map;
       setMapReady(true);
+
+      const ro = new ResizeObserver(() => map.resize());
+      if (mapNode.current) ro.observe(mapNode.current);
+      (map as unknown as { __ro?: ResizeObserver }).__ro = ro;
       window.setTimeout(() => map.resize(), 250);
     });
 
@@ -271,6 +276,8 @@ export function TrackerMap({
       if (animFrameRef.current !== null) {
         window.cancelAnimationFrame(animFrameRef.current);
       }
+      const ro = (mapRef.current as unknown as { __ro?: ResizeObserver } | null)?.__ro;
+      ro?.disconnect();
       markerRef.current?.remove();
       markerRef.current = null;
       mapRef.current?.remove();
@@ -429,8 +436,12 @@ export function TrackerMap({
   const isMoving = speedVal !== null && speedVal > 2;
 
   return (
-    <div className="animate-enter relative min-h-[54vh] lg:min-h-[600px] overflow-hidden rounded-3xl border border-slate-200/90 bg-slate-200 shadow-xl shadow-slate-900/10">
-      <div ref={mapNode} className="absolute inset-0 h-full w-full" />
+    <div className="animate-enter relative h-[420px] sm:h-[520px] lg:h-[600px] overflow-hidden rounded-3xl border border-slate-200/90 bg-slate-200 shadow-xl shadow-slate-900/10">
+      <div
+        ref={mapNode}
+        className="absolute inset-0"
+        style={{ position: "absolute", inset: 0, width: "100%", height: "100%" }}
+      />
 
       {/* Top Floating HUD */}
       <div className="pointer-events-none absolute inset-x-3 top-3 z-[500] flex flex-wrap items-start justify-between gap-2 sm:inset-x-4 sm:top-4">

@@ -211,6 +211,10 @@ body {
 
 /* Polished MapLibre Controls & Popups */
 .maplibregl-map {
+  position: absolute !important;
+  inset: 0 !important;
+  width: 100% !important;
+  height: 100% !important;
   font-family: "Plus Jakarta Sans", sans-serif !important;
   background: #e2e8f0;
 }

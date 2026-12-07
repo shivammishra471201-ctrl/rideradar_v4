@@ -354,6 +354,10 @@ export function TrackerPage() {
                     </p>
                   </div>
                 </div>
+              ) : activeRoute.liveUnitId && tracker.status === "CONNECTING" ? (
+                <p className="m-0 text-xl font-extrabold text-[#b45309]">
+                  {t.statusChecking}...
+                </p>
               ) : (
                 <p className="m-0 text-xl font-extrabold text-[#4b5563]">
                   {t.statusOffline} — {t.noDeviceOnRoute}
