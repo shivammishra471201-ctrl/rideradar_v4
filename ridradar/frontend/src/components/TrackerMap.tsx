@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import "leaflet/dist/leaflet.css";
 import type L from "leaflet";
 import { Compass, Layers, LocateFixed, Navigation2, Radio } from "lucide-react";
+import { SURAT_STOPS } from "@/data/suratBrts";
 import type { TrackerLocation, TrackerStatus } from "@/types/telemetry";
 import { buildBusMarkerHtml } from "./Icons";
 
@@ -125,6 +126,14 @@ export function TrackerMap({
         .map(mapNode.current, {
           zoomControl: false,
           attributionControl: true,
+          zoomSnap: 0.25,
+          zoomDelta: 0.5,
+          wheelPxPerZoomLevel: 120,
+          inertia: true,
+          inertiaDeceleration: 2400,
+          fadeAnimation: true,
+          zoomAnimation: true,
+          markerZoomAnimation: true,
         })
         .setView(initialPos, 15);
 
@@ -141,9 +150,25 @@ export function TrackerMap({
           attribution: style.attribution,
           maxZoom: 19,
           maxNativeZoom: style.maxNativeZoom,
+          keepBuffer: 4,
+          updateWhenIdle: false,
           className: style.tileClass ?? "",
         })
         .addTo(map);
+
+      // Lightweight Surat BRTS stop pins for instant spatial context
+      for (const stop of SURAT_STOPS) {
+        leaflet
+          .circleMarker([stop.lat, stop.lng], {
+            radius: 5,
+            color: "#ffffff",
+            weight: 2,
+            fillColor: "#0f766e",
+            fillOpacity: 0.85,
+          })
+          .bindTooltip(stop.name, { direction: "top", offset: [0, -6] })
+          .addTo(map);
+      }
 
       trailLineRef.current = leaflet
         .polyline([], {
@@ -188,6 +213,8 @@ export function TrackerMap({
           attribution: style.attribution,
           maxZoom: 19,
           maxNativeZoom: style.maxNativeZoom,
+          keepBuffer: 4,
+          updateWhenIdle: false,
           className: style.tileClass ?? "",
         })
         .addTo(map);
@@ -311,7 +338,7 @@ export function TrackerMap({
           headingEl.style.transform = `rotate(${heading.toFixed(1)}deg)`;
         }
 
-        if (trailLineRef.current) {
+        if (trailLineRef.current && dist > 0.00001) {
           trailLineRef.current.setLatLngs([...pts, [lat, lng]]);
         }
 
@@ -433,7 +460,10 @@ export function TrackerMap({
               (location ? [location.latitude, location.longitude] : SURAT_CENTER);
             setAutoFollow(true);
             autoFollowRef.current = true;
-            mapRef.current?.flyTo(target, location ? 16 : 13, { duration: 0.9 });
+            mapRef.current?.flyTo(target, location ? 16 : 13, {
+              duration: 0.75,
+              easeLinearity: 0.25,
+            });
           }}
           className="pointer-events-auto inline-flex min-h-[48px] items-center gap-2 rounded-2xl border border-white/70 bg-white/96 px-4 text-xs font-extrabold text-slate-900 shadow-lg backdrop-blur-md transition hover:border-[#0f766e] hover:text-[#0f766e] active:scale-95"
         >

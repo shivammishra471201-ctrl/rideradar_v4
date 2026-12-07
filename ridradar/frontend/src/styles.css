@@ -217,6 +217,10 @@ body {
   height: 100%;
 }
 
+.leaflet-tile {
+  transition: opacity 0.22s ease !important;
+}
+
 .map-tiles-clean {
   filter: saturate(0.72) contrast(0.96) brightness(1.03);
 }
