@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import "maplibre-gl/dist/maplibre-gl.css";
 import type * as maplibregl from "maplibre-gl";
 import type { StyleSpecification } from "maplibre-gl";
+import maplibreWorkerUrl from "maplibre-gl/dist/maplibre-gl-worker.mjs?worker&url";
 import { Compass, Layers, LocateFixed, Navigation2, Radio } from "lucide-react";
 import type { TrackerLocation, TrackerStatus } from "@/types/telemetry";
 import { buildBusMarkerHtml } from "./Icons";
@@ -207,6 +208,7 @@ export function TrackerMap({
     ]).then(([ml, pmtilesMod, basemapsMod]) => {
       if (disposed || !mapNode.current || mapRef.current) return;
       basemapsModRef.current = basemapsMod;
+      ml.setWorkerUrl(maplibreWorkerUrl);
 
       const protocol = new pmtilesMod.Protocol();
       try {
@@ -254,12 +256,14 @@ export function TrackerMap({
 
       map.on("load", () => {
         if (!disposed) {
-          setMapReady(true);
+          map.resize();
           ensureTrailLayer(map, trailPointsRef.current);
         }
       });
 
       mapRef.current = map;
+      setMapReady(true);
+      window.setTimeout(() => map.resize(), 250);
     });
 
     return () => {
@@ -432,13 +436,12 @@ export function TrackerMap({
       <div className="pointer-events-none absolute inset-x-3 top-3 z-[500] flex flex-wrap items-start justify-between gap-2 sm:inset-x-4 sm:top-4">
         <div className="pointer-events-auto flex items-center gap-2.5 rounded-2xl border border-white/60 bg-white/92 px-3.5 py-2 shadow-lg shadow-slate-900/10 backdrop-blur-md">
           <span
-            className={`grid h-8 w-8 place-items-center rounded-xl ${
-              status === "LIVE"
-                ? "bg-emerald-600 text-white"
-                : status === "CONNECTING"
-                  ? "bg-[#b45309] text-white"
-                  : "bg-[#4b5563] text-white"
-            }`}
+            className={`grid h-8 w-8 place-items-center rounded-xl ${status === "LIVE"
+              ? "bg-emerald-600 text-white"
+              : status === "CONNECTING"
+                ? "bg-[#b45309] text-white"
+                : "bg-[#4b5563] text-white"
+              }`}
           >
             <Navigation2 className={`h-4 w-4 ${isMoving ? "animate-pulse" : ""}`} />
           </span>
@@ -473,11 +476,10 @@ export function TrackerMap({
               key={id}
               type="button"
               onClick={() => setMapStyle(id)}
-              className={`min-h-[32px] rounded-xl px-2.5 py-1 text-xs font-bold transition ${
-                mapStyle === id
-                  ? "bg-slate-900 text-white"
-                  : "text-slate-700 hover:bg-slate-100"
-              }`}
+              className={`min-h-[32px] rounded-xl px-2.5 py-1 text-xs font-bold transition ${mapStyle === id
+                ? "bg-slate-900 text-white"
+                : "text-slate-700 hover:bg-slate-100"
+                }`}
             >
               {STYLE_LABELS[id]}
             </button>
@@ -501,11 +503,10 @@ export function TrackerMap({
                 ]);
               }
             }}
-            className={`pointer-events-auto inline-flex min-h-[44px] items-center gap-1.5 rounded-2xl border px-3.5 text-xs font-bold shadow-lg backdrop-blur-md transition active:scale-95 ${
-              autoFollow
-                ? "border-emerald-200 bg-[#0f766e] text-white"
-                : "border-white/70 bg-white/94 text-slate-800"
-            }`}
+            className={`pointer-events-auto inline-flex min-h-[44px] items-center gap-1.5 rounded-2xl border px-3.5 text-xs font-bold shadow-lg backdrop-blur-md transition active:scale-95 ${autoFollow
+              ? "border-emerald-200 bg-[#0f766e] text-white"
+              : "border-white/70 bg-white/94 text-slate-800"
+              }`}
           >
             <Radio className="h-3.5 w-3.5" />
             {autoFollow ? "Following bus" : "Follow paused"}
