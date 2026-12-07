@@ -1,91 +1,51 @@
 import { useEffect, useRef, useState } from "react";
-import "maplibre-gl/dist/maplibre-gl.css";
-import type * as maplibregl from "maplibre-gl";
-import type { StyleSpecification } from "maplibre-gl";
-import maplibreWorkerUrl from "maplibre-gl/dist/maplibre-gl-worker.mjs?worker&url";
+import "leaflet/dist/leaflet.css";
+import type L from "leaflet";
 import { Compass, Layers, LocateFixed, Navigation2, Radio } from "lucide-react";
 import type { TrackerLocation, TrackerStatus } from "@/types/telemetry";
 import { buildBusMarkerHtml } from "./Icons";
 
 export const SURAT_CENTER: [number, number] = [21.1702, 72.8311];
 
-type MapStyleId = "clean" | "night" | "satellite";
+type MapStyleId = "clean" | "street" | "satellite" | "night";
 
-const STYLE_LABELS: Record<MapStyleId, string> = {
-  clean: "Clean",
-  night: "Night",
-  satellite: "Satellite",
+const MAP_STYLES: Record<
+  MapStyleId,
+  {
+    label: string;
+    url: string;
+    attribution: string;
+    tileClass?: string;
+    maxNativeZoom: number;
+  }
+> = {
+  clean: {
+    label: "Clean",
+    url: "https://tile.openstreetmap.org/{z}/{x}/{y}.png",
+    attribution: "© OpenStreetMap contributors",
+    tileClass: "map-tiles-clean",
+    maxNativeZoom: 19,
+  },
+  street: {
+    label: "Street",
+    url: "https://tile.openstreetmap.org/{z}/{x}/{y}.png",
+    attribution: "© OpenStreetMap contributors",
+    maxNativeZoom: 19,
+  },
+  satellite: {
+    label: "Satellite",
+    url: "https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}",
+    attribution: "Tiles © Esri",
+    maxNativeZoom: 17,
+  },
+  night: {
+    label: "Night",
+    url: "https://tile.openstreetmap.org/{z}/{x}/{y}.png",
+    attribution: "© OpenStreetMap contributors",
+    tileClass: "map-tiles-night",
+    maxNativeZoom: 19,
+  },
 };
-
-function resolvePmtilesUrl(): string {
-  const configured = import.meta.env.VITE_PMTILES_URL as string | undefined;
-  if (configured && configured.trim().length > 0) {
-    return configured.trim();
-  }
-  if (typeof window !== "undefined") {
-    return `${window.location.origin}/surat.pmtiles`;
-  }
-  return "/surat.pmtiles";
-}
-
-function buildMapStyle(
-  styleId: MapStyleId,
-  pmtilesUrl: string,
-  basemaps: typeof import("@protomaps/basemaps")
-): StyleSpecification {
-  if (styleId === "satellite") {
-    return {
-      version: 8,
-      sources: {
-        satellite: {
-          type: "raster",
-          tiles: [
-            "https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}",
-          ],
-          tileSize: 256,
-          attribution: "Tiles © Esri",
-        },
-      },
-      layers: [
-        {
-          id: "satellite-layer",
-          type: "raster",
-          source: "satellite",
-        },
-      ],
-    };
-  }
-
-  const flavor = basemaps.namedFlavor(styleId === "night" ? "dark" : "light");
-
-  return {
-    version: 8,
-    glyphs: "https://protomaps.github.io/basemaps-assets/fonts/{fontstack}/{range}.pbf",
-    sources: {
-      protomaps: {
-        type: "vector",
-        url: `pmtiles://${pmtilesUrl}`,
-        attribution: "© OpenStreetMap © Protomaps",
-      },
-    },
-    layers: basemaps.layers("protomaps", flavor, { lang: "en" }) as StyleSpecification["layers"],
-  };
-}
-
-function buildOsmFallbackStyle(): StyleSpecification {
-  return {
-    version: 8,
-    sources: {
-      osm: {
-        type: "raster",
-        tiles: ["https://tile.openstreetmap.org/{z}/{x}/{y}.png"],
-        tileSize: 256,
-        attribution: "© OpenStreetMap contributors",
-      },
-    },
-    layers: [{ id: "osm-layer", type: "raster", source: "osm" }],
-  };
-}
 
 function computeBearing(from: [number, number], to: [number, number]): number {
   const toRad = (deg: number) => (deg * Math.PI) / 180;
@@ -117,14 +77,12 @@ export function TrackerMap({
   status?: TrackerStatus;
 }) {
   const mapNode = useRef<HTMLDivElement>(null);
-  const mapRef = useRef<maplibregl.Map | null>(null);
-  const markerRef = useRef<maplibregl.Marker | null>(null);
-  const popupRef = useRef<maplibregl.Popup | null>(null);
+  const mapRef = useRef<L.Map | null>(null);
+  const tileLayerRef = useRef<L.TileLayer | null>(null);
+  const markerRef = useRef<L.Marker | null>(null);
+  const trailLineRef = useRef<L.Polyline | null>(null);
   const trailPointsRef = useRef<[number, number][]>([]);
-  const basemapsModRef = useRef<typeof import("@protomaps/basemaps") | null>(null);
-  const usingFallbackRef = useRef(false);
 
-  // Smooth marker glide refs
   const animFrameRef = useRef<number | null>(null);
   const currentPosRef = useRef<[number, number] | null>(null);
   const currentHeadingRef = useRef<number>(0);
@@ -154,121 +112,52 @@ export function TrackerMap({
     }
   }, []);
 
-  const ensureTrailLayer = (map: maplibregl.Map, coords: [number, number][]) => {
-    const lngLatCoords = coords.map(([lat, lng]) => [lng, lat]);
-    const geojson = {
-      type: "Feature" as const,
-      properties: {},
-      geometry: {
-        type: "LineString" as const,
-        coordinates: lngLatCoords,
-      },
-    };
-
-    const existingSource = map.getSource("bus-trail") as
-      | maplibregl.GeoJSONSource
-      | undefined;
-    if (existingSource) {
-      existingSource.setData(geojson);
-      return;
-    }
-
-    if (!map.isStyleLoaded()) return;
-    map.addSource("bus-trail", {
-      type: "geojson",
-      data: geojson,
-    });
-    map.addLayer({
-      id: "bus-trail-line",
-      type: "line",
-      source: "bus-trail",
-      paint: {
-        "line-color": "#0f766e",
-        "line-width": 4,
-        "line-opacity": 0.78,
-        "line-dasharray": [2, 2],
-      },
-      layout: {
-        "line-cap": "round",
-        "line-join": "round",
-      },
-    });
-  };
-
-  // Initialize MapLibre GL + PMTiles safely on client only
+  // Initialize lightweight Leaflet map safely on client only
   useEffect(() => {
     let disposed = false;
-
-    void Promise.all([
-      import("maplibre-gl"),
-      import("pmtiles"),
-      import("@protomaps/basemaps"),
-    ]).then(([ml, pmtilesMod, basemapsMod]) => {
+    void import("leaflet").then(({ default: leaflet }) => {
       if (disposed || !mapNode.current || mapRef.current) return;
-      basemapsModRef.current = basemapsMod;
-      ml.setWorkerUrl(maplibreWorkerUrl);
-
-      const protocol = new pmtilesMod.Protocol();
-      try {
-        ml.addProtocol("pmtiles", protocol.tile);
-      } catch {
-        // protocol already registered on hot reload
-      }
-
-      const pmtilesUrl = resolvePmtilesUrl();
       const initialPos: [number, number] = location
-        ? [location.longitude, location.latitude]
-        : [SURAT_CENTER[1], SURAT_CENTER[0]];
+        ? [location.latitude, location.longitude]
+        : SURAT_CENTER;
 
-      const map = new ml.Map({
-        container: mapNode.current,
-        center: initialPos,
-        zoom: 14,
-        style: buildMapStyle(mapStyle, pmtilesUrl, basemapsMod),
-        attributionControl: false,
-      });
+      const map = leaflet
+        .map(mapNode.current, {
+          zoomControl: false,
+          attributionControl: true,
+        })
+        .setView(initialPos, 15);
 
-      map.addControl(new ml.NavigationControl({ showCompass: false }), "bottom-left");
-      map.addControl(new ml.AttributionControl({ compact: true }), "bottom-left");
-
-      // Automatic fallback to OSM raster if surat.pmtiles is missing or unreachable
-      map.on("error", (ev: { sourceId?: string; error?: { message?: string } }) => {
-        const msg = String(ev?.error?.message ?? "");
-        if (
-          !usingFallbackRef.current &&
-          (ev?.sourceId === "protomaps" ||
-            msg.includes("pmtiles") ||
-            msg.includes("404") ||
-            msg.includes("Failed to fetch"))
-        ) {
-          usingFallbackRef.current = true;
-          map.setStyle(buildOsmFallbackStyle());
-        }
-      });
-
-      map.on("style.load", () => {
-        ensureTrailLayer(map, trailPointsRef.current);
-      });
+      leaflet.control.zoom({ position: "bottomleft" }).addTo(map);
 
       map.on("dragstart", () => {
         autoFollowRef.current = false;
         setAutoFollow(false);
       });
 
-      map.on("load", () => {
-        if (!disposed) {
-          map.resize();
-          ensureTrailLayer(map, trailPointsRef.current);
-        }
-      });
+      const style = MAP_STYLES[mapStyle];
+      tileLayerRef.current = leaflet
+        .tileLayer(style.url, {
+          attribution: style.attribution,
+          maxZoom: 19,
+          maxNativeZoom: style.maxNativeZoom,
+          className: style.tileClass ?? "",
+        })
+        .addTo(map);
+
+      trailLineRef.current = leaflet
+        .polyline([], {
+          color: "#0f766e",
+          weight: 4,
+          opacity: 0.78,
+          dashArray: "8 8",
+          lineCap: "round",
+        })
+        .addTo(map);
 
       mapRef.current = map;
       setMapReady(true);
-
-      const ro = new ResizeObserver(() => map.resize());
-      if (mapNode.current) ro.observe(mapNode.current);
-      (map as unknown as { __ro?: ResizeObserver }).__ro = ro;
-      window.setTimeout(() => map.resize(), 250);
+      window.setTimeout(() => map.invalidateSize(), 200);
     });
 
     return () => {
@@ -276,32 +165,42 @@ export function TrackerMap({
       if (animFrameRef.current !== null) {
         window.cancelAnimationFrame(animFrameRef.current);
       }
-      const ro = (mapRef.current as unknown as { __ro?: ResizeObserver } | null)?.__ro;
-      ro?.disconnect();
-      markerRef.current?.remove();
-      markerRef.current = null;
       mapRef.current?.remove();
       mapRef.current = null;
+      markerRef.current = null;
+      trailLineRef.current = null;
+      tileLayerRef.current = null;
     };
   }, []);
 
-  // Switch map styles (Clean / Night / Satellite)
+  // Switch basemap tiles smoothly
   useEffect(() => {
-    const map = mapRef.current;
-    const basemaps = basemapsModRef.current;
-    if (!map || !basemaps) return;
-    if (usingFallbackRef.current && mapStyle !== "satellite") return;
+    if (!mapReady || !mapRef.current) return;
+    void import("leaflet").then(({ default: leaflet }) => {
+      const map = mapRef.current;
+      if (!map) return;
+      if (tileLayerRef.current) {
+        map.removeLayer(tileLayerRef.current);
+      }
+      const style = MAP_STYLES[mapStyle];
+      tileLayerRef.current = leaflet
+        .tileLayer(style.url, {
+          attribution: style.attribution,
+          maxZoom: 19,
+          maxNativeZoom: style.maxNativeZoom,
+          className: style.tileClass ?? "",
+        })
+        .addTo(map);
+      tileLayerRef.current.bringToBack();
+    });
+  }, [mapStyle, mapReady]);
 
-    const pmtilesUrl = resolvePmtilesUrl();
-    map.setStyle(buildMapStyle(mapStyle, pmtilesUrl, basemaps));
-  }, [mapStyle]);
-
-  // Update animated Bus marker with 60fps smooth glide
+  // Smooth 60fps DOM marker glide without WebGL lag
   useEffect(() => {
-    if (!mapReady || !location || !mapRef.current) return;
+    if (!mapReady || !location) return;
     const targetPoint: [number, number] = [location.latitude, location.longitude];
 
-    void import("maplibre-gl").then((ml) => {
+    void import("leaflet").then(({ default: leaflet }) => {
       const map = mapRef.current;
       if (!map) return;
 
@@ -326,32 +225,30 @@ export function TrackerMap({
           : 0;
 
       if (!markerRef.current) {
-        const el = document.createElement("div");
-        el.className = "tracker-bus-marker";
-        el.innerHTML = buildBusMarkerHtml(initialHeading, location.speed);
+        const busIcon = leaflet.divIcon({
+          className: "tracker-bus-marker",
+          html: buildBusMarkerHtml(initialHeading, location.speed),
+          iconSize: [72, 72],
+          iconAnchor: [36, 36],
+        });
 
-        const popup = new ml.Popup({ offset: 26 }).setHTML(popupHtml);
-        popupRef.current = popup;
-
-        markerRef.current = new ml.Marker({ element: el, anchor: "center" })
-          .setLngLat([targetPoint[1], targetPoint[0]])
-          .setPopup(popup)
-          .addTo(map);
+        markerRef.current = leaflet
+          .marker(targetPoint, { icon: busIcon })
+          .addTo(map)
+          .bindPopup(popupHtml);
 
         currentPosRef.current = targetPoint;
         currentHeadingRef.current = initialHeading;
         lastPingMsRef.current = performance.now();
         trailPointsRef.current = [targetPoint];
-        ensureTrailLayer(map, [targetPoint]);
-
-        map.flyTo({ center: [targetPoint[1], targetPoint[0]], zoom: 15, duration: 900 });
+        trailLineRef.current?.setLatLngs([targetPoint]);
+        map.setView(targetPoint, 15, { animate: true });
         return;
       }
 
-      popupRef.current?.setHTML(popupHtml);
+      markerRef.current.setPopupContent(popupHtml);
 
-      const markerEl = markerRef.current.getElement();
-      const rootEl = markerEl.querySelector(".bus-marker-root");
+      const rootEl = markerRef.current.getElement()?.querySelector(".bus-marker-root");
       if (rootEl) {
         const moving = typeof location.speed === "number" && location.speed > 2;
         rootEl.classList.toggle("is-moving", moving);
@@ -405,19 +302,23 @@ export function TrackerMap({
         currentPosRef.current = [lat, lng];
         currentHeadingRef.current = heading;
 
-        markerRef.current?.setLngLat([lng, lat]);
+        markerRef.current?.setLatLng([lat, lng]);
 
-        const headingEl = markerEl.querySelector(".bus-heading-wrap") as HTMLElement | null;
+        const headingEl = markerRef.current
+          ?.getElement()
+          ?.querySelector(".bus-heading-wrap") as HTMLElement | null;
         if (headingEl) {
           headingEl.style.transform = `rotate(${heading.toFixed(1)}deg)`;
         }
 
-        ensureTrailLayer(map, [...pts, [lat, lng]]);
+        if (trailLineRef.current) {
+          trailLineRef.current.setLatLngs([...pts, [lat, lng]]);
+        }
 
         if (autoFollowRef.current) {
           const center = map.getCenter();
           if (Math.hypot(center.lat - lat, center.lng - lng) > 0.00002) {
-            map.setCenter([lng, lat]);
+            map.panTo([lat, lng], { animate: false });
           }
         }
 
@@ -447,12 +348,13 @@ export function TrackerMap({
       <div className="pointer-events-none absolute inset-x-3 top-3 z-[500] flex flex-wrap items-start justify-between gap-2 sm:inset-x-4 sm:top-4">
         <div className="pointer-events-auto flex items-center gap-2.5 rounded-2xl border border-white/60 bg-white/92 px-3.5 py-2 shadow-lg shadow-slate-900/10 backdrop-blur-md">
           <span
-            className={`grid h-8 w-8 place-items-center rounded-xl ${status === "LIVE"
-              ? "bg-emerald-600 text-white"
-              : status === "CONNECTING"
-                ? "bg-[#b45309] text-white"
-                : "bg-[#4b5563] text-white"
-              }`}
+            className={`grid h-8 w-8 place-items-center rounded-xl ${
+              status === "LIVE"
+                ? "bg-emerald-600 text-white"
+                : status === "CONNECTING"
+                  ? "bg-[#b45309] text-white"
+                  : "bg-[#4b5563] text-white"
+            }`}
           >
             <Navigation2 className={`h-4 w-4 ${isMoving ? "animate-pulse" : ""}`} />
           </span>
@@ -482,17 +384,18 @@ export function TrackerMap({
           aria-label="Map style"
         >
           <Layers className="ml-2 mr-1 h-3.5 w-3.5 text-slate-500" />
-          {(Object.keys(STYLE_LABELS) as MapStyleId[]).map((id) => (
+          {(Object.keys(MAP_STYLES) as MapStyleId[]).map((id) => (
             <button
               key={id}
               type="button"
               onClick={() => setMapStyle(id)}
-              className={`min-h-[32px] rounded-xl px-2.5 py-1 text-xs font-bold transition ${mapStyle === id
-                ? "bg-slate-900 text-white"
-                : "text-slate-700 hover:bg-slate-100"
-                }`}
+              className={`min-h-[32px] rounded-xl px-2.5 py-1 text-xs font-bold transition ${
+                mapStyle === id
+                  ? "bg-slate-900 text-white"
+                  : "text-slate-700 hover:bg-slate-100"
+              }`}
             >
-              {STYLE_LABELS[id]}
+              {MAP_STYLES[id].label}
             </button>
           ))}
         </div>
@@ -508,16 +411,14 @@ export function TrackerMap({
               setAutoFollow(next);
               autoFollowRef.current = next;
               if (next && currentPosRef.current) {
-                mapRef.current?.panTo([
-                  currentPosRef.current[1],
-                  currentPosRef.current[0],
-                ]);
+                mapRef.current?.panTo(currentPosRef.current, { animate: true });
               }
             }}
-            className={`pointer-events-auto inline-flex min-h-[44px] items-center gap-1.5 rounded-2xl border px-3.5 text-xs font-bold shadow-lg backdrop-blur-md transition active:scale-95 ${autoFollow
-              ? "border-emerald-200 bg-[#0f766e] text-white"
-              : "border-white/70 bg-white/94 text-slate-800"
-              }`}
+            className={`pointer-events-auto inline-flex min-h-[44px] items-center gap-1.5 rounded-2xl border px-3.5 text-xs font-bold shadow-lg backdrop-blur-md transition active:scale-95 ${
+              autoFollow
+                ? "border-emerald-200 bg-[#0f766e] text-white"
+                : "border-white/70 bg-white/94 text-slate-800"
+            }`}
           >
             <Radio className="h-3.5 w-3.5" />
             {autoFollow ? "Following bus" : "Follow paused"}
@@ -532,11 +433,7 @@ export function TrackerMap({
               (location ? [location.latitude, location.longitude] : SURAT_CENTER);
             setAutoFollow(true);
             autoFollowRef.current = true;
-            mapRef.current?.flyTo({
-              center: [target[1], target[0]],
-              zoom: location ? 16 : 13,
-              duration: 900,
-            });
+            mapRef.current?.flyTo(target, location ? 16 : 13, { duration: 0.9 });
           }}
           className="pointer-events-auto inline-flex min-h-[48px] items-center gap-2 rounded-2xl border border-white/70 bg-white/96 px-4 text-xs font-extrabold text-slate-900 shadow-lg backdrop-blur-md transition hover:border-[#0f766e] hover:text-[#0f766e] active:scale-95"
         >
