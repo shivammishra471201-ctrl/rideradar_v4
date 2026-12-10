@@ -1,16 +1,21 @@
 import { useEffect, useMemo, useState } from "react";
 import { createFileRoute, Link, useSearch } from "@tanstack/react-router";
 import {
-  AlertTriangle,
   ArrowLeftRight,
+  Bell,
   BusFront,
+  Clock,
   Compass,
+  ExternalLink,
   LocateFixed,
   Map as MapIcon,
   MapPin,
-  PiggyBank,
+  Repeat,
+  RotateCcw,
+  RotateCw,
   Search,
   Star,
+  Ticket,
   X,
 } from "lucide-react";
 import { AppShell } from "@/components/AppShell";
@@ -19,11 +24,14 @@ import { TrackerPanel } from "@/components/TrackerPanel";
 import {
   distanceKm,
   estimateEtaMinutes,
-  estimateTripSavings,
+  estimateTripDetails,
+  findJourneyOptions,
+  findReverseLoopRoute,
   findRouteByParam,
-  findRoutesBetweenStops,
-  getNearestStop,
+  getNearestStops,
   getRouteStops,
+  getScheduleStatus,
+  OFFICIAL_SITILINK_LINKS,
   SURAT_BRTS_ROUTES,
   SURAT_STOPS,
 } from "@/data/suratBrts";
@@ -45,22 +53,32 @@ export function TrackerPage() {
 
   const [busInput, setBusInput] = useState("");
   const [selectedRouteKey, setSelectedRouteKey] = useState<string>(
-    search.route ?? "12"
+    search.route ?? prefs.lastRouteKey ?? "12"
   );
+  const [reverseStops, setReverseStops] = useState(false);
   const [showMap, setShowMap] = useState(true);
+  const [showPlanner, setShowPlanner] = useState(false);
   const [locError, setLocError] = useState(false);
   const [userCoords, setUserCoords] = useState<{ lat: number; lng: number } | null>(null);
-  const [fromStopId, setFromStopId] = useState<string>(prefs.selectedStopId || "svnit");
-  const [toStopId, setToStopId] = useState<string>("surat-station");
-  const [tripOpen, setTripOpen] = useState(true);
-  const [nowMs, setNowMs] = useState(() => Date.now());
+  const [fromQuery, setFromQuery] = useState("");
+  const [toQuery, setToQuery] = useState("");
+  const [fromStopId, setFromStopId] = useState<string>(prefs.selectedStopId || "railway-station");
+  const [toStopId, setToStopId] = useState<string>("majura-gate");
+  const [focusStopId, setFocusStopId] = useState<string | null>(null);
+  const [nowMs, setNowMs] = useState(0);
   const [isOfflineNet, setIsOfflineNet] = useState(false);
 
   useEffect(() => {
-    if (search.route) setSelectedRouteKey(search.route);
+    if (search.route) {
+      setSelectedRouteKey(search.route);
+      prefs.setLastRouteKey(search.route);
+    } else if (prefs.lastRouteKey && !search.route) {
+      setSelectedRouteKey(prefs.lastRouteKey);
+    }
   }, [search.route]);
 
   useEffect(() => {
+    setNowMs(Date.now());
     const t = window.setInterval(() => setNowMs(Date.now()), 5000);
     setIsOfflineNet(typeof navigator !== "undefined" && !navigator.onLine);
     const onOff = () => setIsOfflineNet(true);
@@ -81,20 +99,59 @@ export function TrackerPage() {
     [selectedRouteKey]
   );
 
+  const selectRoute = (routeKey: string) => {
+    setSelectedRouteKey(routeKey);
+    setReverseStops(false);
+    prefs.setLastRouteKey(routeKey);
+  };
+
   const selectedStop = useMemo(
-    () =>
-      SURAT_STOPS.find((s) => s.id === prefs.selectedStopId) ?? SURAT_STOPS[1],
+    () => SURAT_STOPS.find((s) => s.id === prefs.selectedStopId) ?? SURAT_STOPS[0],
     [prefs.selectedStopId]
   );
 
+  const activeRouteStops = useMemo(() => {
+    const base = getRouteStops(activeRoute);
+    return reverseStops ? [...base].reverse() : base;
+  }, [activeRoute, reverseStops]);
+
+  const reversedLoopRoute = useMemo(
+    () => findReverseLoopRoute(activeRoute),
+    [activeRoute]
+  );
+
+  const handleFlipDirection = () => {
+    if (reversedLoopRoute) {
+      selectRoute(reversedLoopRoute.routeKey);
+    } else {
+      setReverseStops((prev) => !prev);
+    }
+  };
+
+  // Unified fuzzy search across all 85 routes AND 100+ Surat stations/areas
   const matchedRoutes = useMemo(() => {
     const q = busInput.trim().toLowerCase();
     if (!q) return [];
     return SURAT_BRTS_ROUTES.filter((r) =>
-      `${r.routeNo} ${r.origin} ${r.destination} ${r.note ?? ""}`
+      `${r.routeNo} ${r.serviceType} ${r.origin} ${r.destination} ${r.note ?? ""}`
         .toLowerCase()
         .includes(q)
-    ).slice(0, 6);
+    )
+      .sort((a, b) => {
+        const aExact = a.routeNo.toLowerCase() === q ? 0 : 1;
+        const bExact = b.routeNo.toLowerCase() === q ? 0 : 1;
+        if (aExact !== bExact) return aExact - bExact;
+        return (a.serviceType === "BRT" ? 0 : 1) - (b.serviceType === "BRT" ? 0 : 1);
+      })
+      .slice(0, 6);
+  }, [busInput]);
+
+  const matchedStops = useMemo(() => {
+    const q = busInput.trim().toLowerCase();
+    if (!q || q.length < 2) return [];
+    return SURAT_STOPS.filter((s) =>
+      `${s.name} ${s.area} ${s.metroLink ?? ""}`.toLowerCase().includes(q)
+    ).slice(0, 4);
   }, [busInput]);
 
   const savedRouteObjects = useMemo(
@@ -115,70 +172,70 @@ export function TrackerPage() {
       (pos) => {
         const coords = { lat: pos.coords.latitude, lng: pos.coords.longitude };
         setUserCoords(coords);
-        const nearest = getNearestStop(coords.lat, coords.lng);
-        prefs.setSelectedStopId(nearest.stop.id);
-        setFromStopId(nearest.stop.id);
+        const topStops = getNearestStops(coords.lat, coords.lng, 1);
+        if (topStops[0]) {
+          prefs.setSelectedStopId(topStops[0].stop.id);
+          setFromStopId(topStops[0].stop.id);
+          setFocusStopId(topStops[0].stop.id);
+        }
       },
-      () => {
-        setLocError(true);
-      },
+      () => setLocError(true),
       { enableHighAccuracy: false, timeout: 6000 }
     );
   };
 
-  const nearestInfo = useMemo(() => {
-    if (!userCoords) return null;
-    return getNearestStop(userCoords.lat, userCoords.lng);
+  const nearbyTop3 = useMemo(() => {
+    if (!userCoords) return [];
+    return getNearestStops(userCoords.lat, userCoords.lng, 3);
   }, [userCoords]);
 
-  const activeRouteStops = useMemo(
-    () => getRouteStops(activeRoute),
-    [activeRoute]
-  );
+  const filteredFromStops = useMemo(() => {
+    const q = fromQuery.trim().toLowerCase();
+    if (!q) return SURAT_STOPS;
+    return SURAT_STOPS.filter((s) =>
+      `${s.name} ${s.area}`.toLowerCase().includes(q)
+    );
+  }, [fromQuery]);
+
+  const filteredToStops = useMemo(() => {
+    const q = toQuery.trim().toLowerCase();
+    if (!q) return SURAT_STOPS;
+    return SURAT_STOPS.filter((s) =>
+      `${s.name} ${s.area}`.toLowerCase().includes(q)
+    );
+  }, [toQuery]);
 
   const fromStop = useMemo(
-    () => SURAT_STOPS.find((s) => s.id === fromStopId) ?? SURAT_STOPS[1],
+    () => SURAT_STOPS.find((s) => s.id === fromStopId) ?? SURAT_STOPS[0],
     [fromStopId]
   );
   const toStop = useMemo(
-    () => SURAT_STOPS.find((s) => s.id === toStopId) ?? SURAT_STOPS[0],
+    () => SURAT_STOPS.find((s) => s.id === toStopId) ?? SURAT_STOPS[1],
     [toStopId]
   );
 
-  const tripRoutes = useMemo(
-    () => findRoutesBetweenStops(fromStop.id, toStop.id),
+  const journeyOptions = useMemo(
+    () => findJourneyOptions(fromStop.id, toStop.id),
     [fromStop.id, toStop.id]
   );
 
-  const tripSavings = useMemo(() => {
+  const tripDetails = useMemo(() => {
     const km = distanceKm(fromStop.lat, fromStop.lng, toStop.lat, toStop.lng) * 1.25;
-    return estimateTripSavings(Math.max(1.5, km));
+    return estimateTripDetails(km);
   }, [fromStop, toStop]);
 
-  const activeRouteSavings = useMemo(() => {
-    let totalKm = 0;
-    for (let i = 1; i < activeRouteStops.length; i++) {
-      totalKm += distanceKm(
-        activeRouteStops[i - 1].lat,
-        activeRouteStops[i - 1].lng,
-        activeRouteStops[i].lat,
-        activeRouteStops[i].lng
-      );
-    }
-    return estimateTripSavings(Math.max(3, totalKm));
-  }, [activeRouteStops]);
+  const routeFare = useMemo(
+    () => estimateTripDetails(activeRoute.distanceKmExact),
+    [activeRoute.distanceKmExact]
+  );
 
-  // Single truthful status + 90-second GTFS freshness rule
+  // Truthful Live vs Schedule computation (expired GPS never shown as Live!)
   const ageInfo = formatDataAge(tracker.location?.receivedAt, nowMs);
   const isFreshLive =
     Boolean(activeRoute.liveUnitId) &&
     Boolean(tracker.location) &&
     tracker.status === "LIVE" &&
     ageInfo.ageSec <= 90;
-  const isOldPos =
-    Boolean(activeRoute.liveUnitId) &&
-    Boolean(tracker.location) &&
-    !isFreshLive;
 
   const eta =
     isFreshLive && tracker.location
@@ -190,7 +247,16 @@ export function TrackerPage() {
         )
       : null;
 
+  const schedule = getScheduleStatus(
+    activeRoute,
+    nowMs || Date.UTC(2026, 0, 1, 5, 30)
+  );
   const isSaved = prefs.savedBuses.includes(activeRoute.routeKey);
+  const focusedStopObj =
+    SURAT_STOPS.find((s) => s.id === focusStopId) ?? null;
+
+  const currentOrigin = reverseStops ? activeRoute.destination : activeRoute.origin;
+  const currentDest = reverseStops ? activeRoute.origin : activeRoute.destination;
 
   return (
     <AppShell
@@ -199,229 +265,247 @@ export function TrackerPage() {
       lang={prefs.lang}
       onLangChange={prefs.setLang}
     >
-      {/* Offline Banner */}
       {isOfflineNet && (
         <div className="mb-4 rounded-2xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm font-bold text-[#b45309]">
           {t.offlineTimetable}
         </div>
       )}
 
-      {/* Search Bar (Fast Bus or Stop Search) */}
-      <div className="relative z-[600] mb-4">
-        <div className="flex items-center gap-2.5 rounded-2xl border border-slate-300 bg-white px-4 py-2.5 shadow-sm focus-within:border-[#0f766e] focus-within:ring-2 focus-within:ring-teal-700/15">
-          <Search className="h-5 w-5 shrink-0 text-[#0f766e]" />
-          <input
-            value={busInput}
-            onChange={(e) => setBusInput(e.target.value)}
-            placeholder={t.searchPlaceholder}
-            aria-label={t.searchPlaceholder}
-            className="min-h-[36px] w-full border-0 bg-transparent text-base font-semibold text-slate-900 outline-none placeholder:font-normal placeholder:text-slate-400"
-          />
-          {busInput && (
-            <button
-              type="button"
-              onClick={() => setBusInput("")}
-              className="grid h-9 w-9 place-items-center rounded-xl text-slate-500 hover:bg-slate-100"
-              aria-label="Clear search"
-            >
-              <X className="h-5 w-5" />
-            </button>
-          )}
-        </div>
-
-        {busInput.trim().length > 0 && (
-          <div className="mt-2 grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-3">
-            {matchedRoutes.length > 0 ? (
-              matchedRoutes.map((r) => (
-                <button
-                  key={r.id}
-                  type="button"
-                  onClick={() => {
-                    setSelectedRouteKey(r.routeKey);
-                    setBusInput("");
-                  }}
-                  className="flex min-h-[56px] items-center justify-between gap-3 rounded-2xl border border-slate-200 bg-white px-4 py-2.5 text-left shadow-sm transition hover:border-[#0f766e]"
-                >
-                  <div className="flex min-w-0 items-center gap-3">
-                    <span className="grid h-9 min-w-[46px] shrink-0 place-items-center rounded-xl bg-[#0f766e] px-2 text-xs font-extrabold text-white">
-                      {r.routeNo}
-                    </span>
-                    <div className="min-w-0">
-                      <p className="m-0 truncate text-sm font-bold text-slate-900">
-                        {r.origin} {r.direction === "bidirectional" ? "↔" : "→"}{" "}
-                        {r.destination}
-                      </p>
-                      <p className="m-0 text-xs font-semibold text-slate-500">
-                        {r.liveUnitId ? t.liveTrackingBadge : t.routeInfoOnly}
-                      </p>
-                    </div>
-                  </div>
-                </button>
-              ))
-            ) : (
-              <div className="rounded-2xl border border-slate-200 bg-white px-4 py-3 text-sm text-slate-600">
-                No matching bus or stop found.
-              </div>
-            )}
-          </div>
-        )}
-      </div>
-
-      {/* Nearest Stop + Saved Buses Row (Loads Instantly Before Map!) */}
-      <div className="mb-5 grid grid-cols-1 gap-4 lg:grid-cols-2">
-        {/* Nearest Stop Card */}
-        <section className="rounded-3xl border border-slate-200 bg-white p-4 shadow-xs sm:p-5">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <span className="inline-flex items-center gap-1.5 text-xs font-extrabold uppercase tracking-wider text-slate-500">
-              <MapPin className="h-4 w-4 text-[#0f766e]" />
-              {t.nearestStop}
-            </span>
-            <div className="flex items-center gap-1.5">
-              {userCoords && (
-                <button
-                  type="button"
-                  onClick={() => setUserCoords(null)}
-                  className="inline-flex min-h-[36px] items-center rounded-xl border border-slate-200 bg-slate-50 px-2.5 text-xs font-semibold text-slate-600 hover:bg-slate-100"
-                >
-                  Clear pin
-                </button>
-              )}
+      {/* 1. CLEAN SEARCH + OPTIONAL NEARBY + FROM->TO PLANNER BAR */}
+      <section className="mb-4 rounded-3xl border border-slate-200 bg-white p-4 shadow-sm sm:p-5">
+        <div className="flex flex-col gap-2.5 sm:flex-row sm:items-center">
+          <div className="flex flex-1 items-center gap-2.5 rounded-2xl border border-slate-300 bg-slate-50 px-3.5 py-2 focus-within:border-[#0f766e] focus-within:bg-white">
+            <Search className="h-5 w-5 shrink-0 text-[#0f766e]" />
+            <input
+              value={busInput}
+              onChange={(e) => setBusInput(e.target.value)}
+              placeholder={t.searchPlaceholder}
+              aria-label={t.searchPlaceholder}
+              className="min-h-[36px] w-full border-0 bg-transparent text-sm font-semibold text-slate-900 outline-none placeholder:font-normal placeholder:text-slate-400 sm:text-base"
+            />
+            {busInput && (
               <button
                 type="button"
-                onClick={handleFindNearMe}
-                className="inline-flex min-h-[40px] items-center gap-1.5 rounded-xl bg-teal-50 px-3 text-xs font-bold text-[#0f766e] transition hover:bg-teal-100"
+                onClick={() => setBusInput("")}
+                className="grid h-8 w-8 place-items-center rounded-xl text-slate-500 hover:bg-slate-200/70"
+                aria-label="Clear search"
               >
-                <LocateFixed className="h-4 w-4" />
-                {t.nearMe}
+                <X className="h-4 w-4" />
               </button>
-            </div>
-          </div>
-
-          <div className="mt-2.5">
-            <select
-              aria-label={t.chooseStop}
-              value={selectedStop.id}
-              onChange={(e) => prefs.setSelectedStopId(e.target.value)}
-              className="min-h-[48px] w-full rounded-2xl border border-slate-300 bg-slate-50 px-3.5 text-base font-bold text-slate-900 outline-none focus:border-[#0f766e] focus:bg-white"
-            >
-              {SURAT_STOPS.map((stop) => (
-                <option key={stop.id} value={stop.id}>
-                  {stop.name}
-                </option>
-              ))}
-            </select>
-            {nearestInfo && userCoords && (
-              <div className="mt-2.5 flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-blue-200 bg-blue-50/80 px-3 py-2 text-xs">
-                <span className="font-bold text-blue-900">
-                  Nearest: {nearestInfo.stop.name} ({nearestInfo.km.toFixed(1)} km • ~
-                  {Math.max(1, Math.round((nearestInfo.km * 1000) / 75))} min walk)
-                </span>
-                <a
-                  href={`https://www.google.com/maps/dir/?api=1&origin=${userCoords.lat},${userCoords.lng}&destination=${nearestInfo.stop.lat},${nearestInfo.stop.lng}&travelmode=walking`}
-                  target="_blank"
-                  rel="noreferrer"
-                  className="inline-flex items-center gap-1 font-extrabold text-blue-700 hover:underline"
-                >
-                  <Compass className="h-3.5 w-3.5" />
-                  Walk directions
-                </a>
-              </div>
-            )}
-            {locError && (
-              <p className="mt-1.5 mb-0 text-xs font-semibold text-[#b45309]">
-                {t.chooseStop}
-              </p>
             )}
           </div>
-        </section>
 
-        {/* My Saved Buses Card */}
-        <section className="rounded-3xl border border-slate-200 bg-white p-4 shadow-xs sm:p-5">
-          <div className="flex items-center justify-between gap-2">
-            <span className="inline-flex items-center gap-1.5 text-xs font-extrabold uppercase tracking-wider text-slate-500">
-              <Star className="h-4 w-4 text-amber-500" />
-              {t.mySavedBuses}
-            </span>
-            <Link
-              to="/routes"
-              className="text-xs font-bold text-[#0f766e] hover:underline"
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={handleFindNearMe}
+              className="inline-flex min-h-[46px] flex-1 items-center justify-center gap-1.5 rounded-2xl bg-teal-50 px-3.5 text-xs font-extrabold text-[#0f766e] transition hover:bg-teal-100 sm:flex-initial"
             >
-              All 55 routes
-            </Link>
+              <LocateFixed className="h-4 w-4" />
+              {t.nearMe}
+            </button>
+            <button
+              type="button"
+              onClick={() => setShowPlanner((prev) => !prev)}
+              className={`inline-flex min-h-[46px] flex-1 items-center justify-center gap-1.5 rounded-2xl border px-3.5 text-xs font-extrabold transition sm:flex-initial ${
+                showPlanner
+                  ? "border-[#0f766e] bg-[#0f766e] text-white"
+                  : "border-slate-300 bg-white text-slate-800 hover:border-[#0f766e]"
+              }`}
+            >
+              <ArrowLeftRight className="h-4 w-4" />
+              From → To
+            </button>
           </div>
+        </div>
 
-          {savedRouteObjects.length === 0 ? (
-            <p className="mt-3 mb-0 text-sm text-slate-500">{t.noSavedBuses}</p>
-          ) : (
-            <div className="mt-2.5 flex flex-wrap gap-2">
-              {savedRouteObjects.map((r) => {
-                const selected = r.routeKey === activeRoute.routeKey;
-                return (
+        {/* Instant Search Results: Separate BRT Median vs City Curbside + Matching Stops */}
+        {busInput.trim().length > 0 && (
+          <div className="mt-3 space-y-2 border-t border-slate-100 pt-3">
+            {matchedRoutes.length > 0 && (
+              <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-3">
+                {matchedRoutes.map((r) => (
                   <button
                     key={r.id}
                     type="button"
-                    onClick={() => setSelectedRouteKey(r.routeKey)}
-                    className={`inline-flex min-h-[48px] items-center gap-2 rounded-2xl border px-3.5 text-sm font-bold transition active:scale-95 ${
-                      selected
-                        ? "border-[#0f766e] bg-[#0f766e] text-white"
-                        : "border-slate-200 bg-slate-50 text-slate-800 hover:border-[#0f766e]"
-                    }`}
+                    onClick={() => {
+                      selectRoute(r.routeKey);
+                      setBusInput("");
+                    }}
+                    className="flex min-h-[56px] items-center justify-between gap-2.5 rounded-2xl border border-slate-200 bg-slate-50/70 px-3.5 py-2 text-left transition hover:border-[#0f766e] hover:bg-white"
                   >
-                    <BusFront className="h-4 w-4" />
-                    <span>Bus {r.routeNo}</span>
-                    {r.liveUnitId && tracker.status === "LIVE" && ageInfo.ageSec <= 90 ? (
+                    <div className="flex min-w-0 items-center gap-2.5">
                       <span
-                        className={`h-2.5 w-2.5 rounded-full ${
-                          selected ? "bg-emerald-300" : "bg-emerald-600"
+                        className={`grid h-9 min-w-[48px] shrink-0 place-items-center rounded-xl px-2 text-xs font-extrabold text-white ${
+                          r.serviceType === "BRT" ? "bg-[#0f766e]" : "bg-blue-700"
                         }`}
-                      />
-                    ) : null}
+                      >
+                        {r.routeNo}
+                      </span>
+                      <div className="min-w-0">
+                        <p className="m-0 truncate text-xs font-extrabold text-slate-900">
+                          {r.origin} ↔ {r.destination}
+                        </p>
+                        <p className="m-0 text-[11px] font-semibold text-slate-500">
+                          {r.serviceType === "BRT"
+                            ? "BRT • Median Station"
+                            : "City Bus • Roadside Stop"}{" "}
+                          • Every {r.peakHeadwayMin}m
+                        </p>
+                      </div>
+                    </div>
                   </button>
-                );
-              })}
-            </div>
-          )}
-        </section>
-      </div>
-
-      {/* From -> To Stop Trip Finder & Public Transit Cost Savings */}
-      <section className="mb-5 rounded-3xl border border-slate-200 bg-white p-4 shadow-xs sm:p-5">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <div>
-            <span className="text-xs font-extrabold uppercase tracking-wider text-[#0f766e]">
-              Plan Your Ride • From → To
-            </span>
-            <p className="mt-0.5 mb-0 text-xs text-slate-500">
-              Pick boarding and destination stops to see matching BRTS buses & savings vs Auto.
-            </p>
-          </div>
-          <button
-            type="button"
-            onClick={() => setTripOpen((prev) => !prev)}
-            className="min-h-[34px] rounded-xl border border-slate-200 bg-slate-50 px-3 text-xs font-bold text-slate-700 hover:bg-slate-100"
-          >
-            {tripOpen ? "Hide planner" : "Plan trip"}
-          </button>
-        </div>
-
-        {tripOpen && (
-          <div className="mt-3 space-y-3">
-            <div className="grid grid-cols-1 items-center gap-2 sm:grid-cols-[1fr_auto_1fr]">
-              <select
-                aria-label="From stop"
-                value={fromStop.id}
-                onChange={(e) => {
-                  setFromStopId(e.target.value);
-                  prefs.setSelectedStopId(e.target.value);
-                }}
-                className="min-h-[46px] w-full rounded-2xl border border-slate-300 bg-slate-50 px-3.5 text-sm font-bold text-slate-900 outline-none focus:border-[#0f766e] focus:bg-white"
-              >
-                {SURAT_STOPS.map((s) => (
-                  <option key={s.id} value={s.id}>
-                    From: {s.name}
-                  </option>
                 ))}
-              </select>
+              </div>
+            )}
+
+            {matchedStops.length > 0 && (
+              <div className="flex flex-wrap items-center gap-1.5">
+                <span className="text-[11px] font-bold uppercase tracking-wider text-slate-400">
+                  Stations:
+                </span>
+                {matchedStops.map((s) => (
+                  <button
+                    key={s.id}
+                    type="button"
+                    onClick={() => {
+                      prefs.setSelectedStopId(s.id);
+                      setFocusStopId(s.id);
+                      setBusInput("");
+                    }}
+                    className="inline-flex items-center gap-1 rounded-xl border border-slate-200 bg-white px-2.5 py-1 text-xs font-bold text-slate-700 hover:border-[#0f766e] hover:text-[#0f766e]"
+                  >
+                    <MapPin className="h-3 w-3 text-[#0f766e]" />
+                    {s.name}
+                  </button>
+                ))}
+              </div>
+            )}
+
+            {matchedRoutes.length === 0 && matchedStops.length === 0 && (
+              <p className="m-0 text-xs font-semibold text-slate-500">
+                No matching bus or station. Check all 85 services in Routes.
+              </p>
+            )}
+          </div>
+        )}
+
+        {/* Top-3 GPS Nearby Stops (Sorted by exact meter/km distance) */}
+        {nearbyTop3.length > 0 && userCoords && (
+          <div className="mt-3 rounded-2xl border border-blue-200 bg-blue-50/70 p-3">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <span className="text-xs font-extrabold text-blue-950">
+                Closest stops to your location
+              </span>
+              <button
+                type="button"
+                onClick={() => setUserCoords(null)}
+                className="text-xs font-bold text-blue-700 hover:underline"
+              >
+                Hide nearby
+              </button>
+            </div>
+            <div className="mt-2 grid grid-cols-1 gap-2 sm:grid-cols-3">
+              {nearbyTop3.map(({ stop, meters, walkMin }) => (
+                <div
+                  key={stop.id}
+                  className={`flex items-center justify-between gap-2 rounded-xl border px-3 py-2 text-xs ${
+                    stop.id === selectedStop.id
+                      ? "border-blue-600 bg-white"
+                      : "border-blue-200/70 bg-white/80"
+                  }`}
+                >
+                  <button
+                    type="button"
+                    onClick={() => {
+                      prefs.setSelectedStopId(stop.id);
+                      setFromStopId(stop.id);
+                      setFocusStopId(stop.id);
+                    }}
+                    className="text-left"
+                  >
+                    <p className="m-0 font-extrabold text-slate-900">{stop.name}</p>
+                    <p className="m-0 font-semibold text-blue-700">
+                      {meters >= 1000 ? `${(meters / 1000).toFixed(1)} km` : `${meters} m`} •{" "}
+                      {walkMin} min walk
+                    </p>
+                  </button>
+                  <a
+                    href={`https://www.google.com/maps/dir/?api=1&origin=${userCoords.lat},${userCoords.lng}&destination=${stop.lat},${stop.lng}&travelmode=walking`}
+                    target="_blank"
+                    rel="noreferrer"
+                    title="Walk directions"
+                    className="grid h-8 w-8 shrink-0 place-items-center rounded-lg bg-blue-50 text-blue-700 hover:bg-blue-100"
+                  >
+                    <Compass className="h-4 w-4" />
+                  </a>
+                </div>
+              ))}
+            </div>
+          </div>
+        )}
+
+        {locError && (
+          <p className="mt-2 mb-0 text-xs font-semibold text-[#b45309]">
+            Location permission unavailable — pick your boarding station below.
+          </p>
+        )}
+
+        {/* Saved Routes Strip (Only shown once user saves routes) */}
+        {savedRouteObjects.length > 0 && (
+          <div className="mt-3 flex flex-wrap items-center gap-2 border-t border-slate-100 pt-3">
+            <span className="inline-flex items-center gap-1 text-[11px] font-extrabold uppercase tracking-wider text-slate-400">
+              <Star className="h-3.5 w-3.5 text-amber-500" />
+              Saved:
+            </span>
+            {savedRouteObjects.map((r) => (
+              <button
+                key={r.id}
+                type="button"
+                onClick={() => selectRoute(r.routeKey)}
+                className={`inline-flex min-h-[34px] items-center gap-1.5 rounded-xl border px-3 text-xs font-bold transition ${
+                  r.routeKey === activeRoute.routeKey
+                    ? "border-[#0f766e] bg-[#0f766e] text-white"
+                    : "border-slate-200 bg-slate-50 text-slate-800 hover:border-[#0f766e]"
+                }`}
+              >
+                <BusFront className="h-3.5 w-3.5" />
+                {r.serviceType} {r.routeNo}
+              </button>
+            ))}
+          </div>
+        )}
+
+        {/* Collapsible From -> To Planner (with keyword filters, swap, duration, stage fares, & 1-transfer routing) */}
+        {showPlanner && (
+          <div className="mt-3 space-y-3 border-t border-slate-100 pt-3">
+            <div className="grid grid-cols-1 items-end gap-2 sm:grid-cols-[1fr_auto_1fr]">
+              <div>
+                <label className="mb-1 block text-[11px] font-extrabold uppercase tracking-wider text-slate-500">
+                  Boarding Station
+                </label>
+                <input
+                  value={fromQuery}
+                  onChange={(e) => setFromQuery(e.target.value)}
+                  placeholder="Filter stop (e.g. Railway, SVNIT, Varachha)"
+                  className="mb-1.5 min-h-[36px] w-full rounded-xl border border-slate-200 bg-white px-3 text-xs font-semibold outline-none focus:border-[#0f766e]"
+                />
+                <select
+                  aria-label="Boarding station"
+                  value={fromStop.id}
+                  onChange={(e) => {
+                    setFromStopId(e.target.value);
+                    prefs.setSelectedStopId(e.target.value);
+                  }}
+                  className="min-h-[44px] w-full rounded-2xl border border-slate-300 bg-slate-50 px-3 text-sm font-bold text-slate-900 outline-none focus:border-[#0f766e] focus:bg-white"
+                >
+                  {filteredFromStops.map((s) => (
+                    <option key={s.id} value={s.id}>
+                      {s.name} ({s.area})
+                    </option>
+                  ))}
+                </select>
+              </div>
 
               <button
                 type="button"
@@ -429,183 +513,237 @@ export function TrackerPage() {
                   const prevFrom = fromStopId;
                   setFromStopId(toStopId);
                   setToStopId(prevFrom);
+                  prefs.setSelectedStopId(toStopId);
                 }}
-                aria-label="Swap stops"
-                className="grid h-10 w-10 place-items-center justify-self-center rounded-xl border border-slate-200 bg-slate-50 text-slate-700 transition hover:border-[#0f766e] hover:text-[#0f766e]"
+                aria-label="Swap boarding and destination stations"
+                className="grid h-11 w-11 place-items-center justify-self-center rounded-2xl border border-slate-200 bg-slate-50 text-slate-700 transition hover:border-[#0f766e] hover:text-[#0f766e]"
               >
                 <ArrowLeftRight className="h-4 w-4" />
               </button>
 
-              <select
-                aria-label="To stop"
-                value={toStop.id}
-                onChange={(e) => setToStopId(e.target.value)}
-                className="min-h-[46px] w-full rounded-2xl border border-slate-300 bg-slate-50 px-3.5 text-sm font-bold text-slate-900 outline-none focus:border-[#0f766e] focus:bg-white"
-              >
-                {SURAT_STOPS.map((s) => (
-                  <option key={s.id} value={s.id}>
-                    To: {s.name}
-                  </option>
-                ))}
-              </select>
+              <div>
+                <label className="mb-1 block text-[11px] font-extrabold uppercase tracking-wider text-slate-500">
+                  Destination Station
+                </label>
+                <input
+                  value={toQuery}
+                  onChange={(e) => setToQuery(e.target.value)}
+                  placeholder="Filter stop (e.g. Airport, Diamond Bourse)"
+                  className="mb-1.5 min-h-[36px] w-full rounded-xl border border-slate-200 bg-white px-3 text-xs font-semibold outline-none focus:border-[#0f766e]"
+                />
+                <select
+                  aria-label="Destination station"
+                  value={toStop.id}
+                  onChange={(e) => setToStopId(e.target.value)}
+                  className="min-h-[44px] w-full rounded-2xl border border-slate-300 bg-slate-50 px-3 text-sm font-bold text-slate-900 outline-none focus:border-[#0f766e] focus:bg-white"
+                >
+                  {filteredToStops.map((s) => (
+                    <option key={s.id} value={s.id}>
+                      {s.name} ({s.area})
+                    </option>
+                  ))}
+                </select>
+              </div>
             </div>
 
-            <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-emerald-200 bg-emerald-50/75 px-4 py-2.5">
-              <div className="flex items-center gap-2.5">
-                <span className="grid h-9 w-9 shrink-0 place-items-center rounded-xl bg-emerald-600 text-white">
-                  <PiggyBank className="h-4 w-4" />
-                </span>
-                <div className="text-xs">
-                  <p className="m-0 font-extrabold text-emerald-950">
-                    Save ~{tripSavings.savedPercent}% (₹{tripSavings.savedInr} saved) by choosing BRTS
-                  </p>
-                  <p className="m-0 font-medium text-emerald-800">
-                    ~{tripSavings.km.toFixed(1)} km trip • BRTS ~₹{tripSavings.busFareInr} vs Auto/Cab ~₹
-                    {tripSavings.autoFareInr}
-                  </p>
+            {/* Honest Time, Stage Fare, 20% App Discount & Shared Auto Benchmark */}
+            <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-emerald-200 bg-emerald-50/75 px-4 py-2.5 text-xs">
+              <div>
+                <p className="m-0 font-extrabold text-emerald-950">
+                  ~{tripDetails.estimatedMinutes} min ride • ~{tripDetails.km.toFixed(1)} km • Fare ₹
+                  {tripDetails.busFareInr} (₹{tripDetails.appDiscountFareInr} on Sitilink App — 20% off)
+                </p>
+                <p className="mt-0.5 mb-0 font-medium text-emerald-800">
+                  vs Shared Auto ₹{tripDetails.sharedAutoMinInr}–₹{tripDetails.sharedAutoMaxInr} •
+                  Private Auto/Cab ~₹{tripDetails.privateAutoInr} (Daily Unlimited Pass: ₹
+                  {tripDetails.dailyPassInr})
+                </p>
+              </div>
+              <a
+                href={OFFICIAL_SITILINK_LINKS.planTrip}
+                target="_blank"
+                rel="noreferrer"
+                className="inline-flex items-center gap-1 font-extrabold text-[#0f766e] hover:underline"
+              >
+                Sitilink Planner <ExternalLink className="h-3 w-3" />
+              </a>
+            </div>
+
+            {/* Direct Routes OR 1-Transfer Interchange Options */}
+            {journeyOptions.directRoutes.length > 0 ? (
+              <div className="space-y-1.5">
+                <p className="m-0 text-xs font-bold text-slate-600">
+                  Direct Buses ({journeyOptions.directRoutes.length} found — check BRT vs City Bay):
+                </p>
+                <div className="flex flex-wrap gap-2">
+                  {journeyOptions.directRoutes.slice(0, 8).map((r) => {
+                    const isSel = r.routeKey === activeRoute.routeKey;
+                    const isBrt = r.serviceType === "BRT";
+                    return (
+                      <button
+                        key={r.id}
+                        type="button"
+                        onClick={() => selectRoute(r.routeKey)}
+                        className={`inline-flex min-h-[42px] items-center gap-2 rounded-2xl border px-3 text-xs font-bold transition ${
+                          isSel
+                            ? "border-[#0f766e] bg-[#0f766e] text-white"
+                            : "border-slate-200 bg-white text-slate-800 hover:border-[#0f766e]"
+                        }`}
+                      >
+                        <span
+                          className={`rounded-md px-1.5 py-0.5 text-[10px] font-extrabold ${
+                            isSel
+                              ? "bg-white/20 text-white"
+                              : isBrt
+                                ? "bg-teal-100 text-[#0f766e]"
+                                : "bg-blue-100 text-blue-800"
+                          }`}
+                        >
+                          {r.serviceType}
+                        </span>
+                        <span>{r.routeNo}</span>
+                        <span className={isSel ? "text-teal-100" : "text-slate-500"}>
+                          {r.origin} ↔ {r.destination}
+                        </span>
+                      </button>
+                    );
+                  })}
                 </div>
               </div>
-              <span className="rounded-full bg-white px-2.5 py-1 text-[11px] font-bold text-emerald-800 ring-1 ring-emerald-200">
-                {tripRoutes.length} {tripRoutes.length === 1 ? "bus" : "buses"} on this corridor
-              </span>
-            </div>
-
-            {tripRoutes.length > 0 ? (
-              <div className="flex flex-wrap gap-2">
-                {tripRoutes.slice(0, 6).map((r) => {
-                  const isSel = r.routeKey === activeRoute.routeKey;
-                  const rIsLive =
-                    Boolean(r.liveUnitId) &&
-                    tracker.status === "LIVE" &&
-                    ageInfo.ageSec <= 90;
-                  return (
+            ) : journeyOptions.transfers.length > 0 ? (
+              <div className="space-y-2">
+                <p className="m-0 text-xs font-bold text-slate-600">
+                  No direct single bus — best 1-transfer interchange options:
+                </p>
+                <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+                  {journeyOptions.transfers.map((tr, i) => (
                     <button
-                      key={r.id}
+                      key={`${tr.leg1.routeKey}-${tr.leg2.routeKey}-${i}`}
                       type="button"
-                      onClick={() => setSelectedRouteKey(r.routeKey)}
-                      className={`inline-flex min-h-[42px] items-center gap-2 rounded-2xl border px-3 text-xs font-bold transition ${
-                        isSel
-                          ? "border-[#0f766e] bg-[#0f766e] text-white"
-                          : "border-slate-200 bg-slate-50 text-slate-800 hover:border-[#0f766e]"
-                      }`}
+                      onClick={() => {
+                        selectRoute(tr.leg1.routeKey);
+                        setFocusStopId(tr.viaStop.id);
+                      }}
+                      className="flex flex-col items-start gap-1 rounded-2xl border border-amber-200 bg-amber-50/50 p-3 text-left text-xs transition hover:border-[#0f766e]"
                     >
-                      <span>Bus {r.routeNo}</span>
-                      <span className={isSel ? "text-teal-100" : "text-slate-500"}>
-                        {r.origin} ↔ {r.destination}
+                      <span className="font-extrabold text-slate-900">
+                        {tr.leg1.serviceType} {tr.leg1.routeNo} → change at {tr.viaStop.name} →{" "}
+                        {tr.leg2.serviceType} {tr.leg2.routeNo}
                       </span>
-                      {rIsLive && (
-                        <span className="rounded-full bg-emerald-500 px-1.5 py-0.5 text-[10px] font-extrabold text-white">
-                          LIVE
-                        </span>
-                      )}
+                      <span className="font-semibold text-slate-600">
+                        Est. total time: ~{tr.totalMinutes} min (tap to track first leg)
+                      </span>
                     </button>
-                  );
-                })}
+                  ))}
+                </div>
               </div>
             ) : (
               <p className="m-0 text-xs font-semibold text-slate-500">
-                No single direct bus between these two stops — pick an interchange stop or search bus number above.
+                Select two different stops above to view direct or 1-transfer bus routes.
               </p>
             )}
           </div>
         )}
       </section>
 
-      {/* HERO ETA ANSWER ABOVE THE MAP (~40px big type, visible in <3s!) */}
+      {/* 2. ACTIVE BUS HERO BANNER + DIRECTION REVERSAL + ALL INTERMEDIATE STOPS */}
       <section className="mb-5 rounded-3xl border border-slate-200 bg-white p-5 shadow-md sm:p-6">
         <div className="flex flex-wrap items-start justify-between gap-4">
-          <div>
+          <div className="min-w-0 flex-1">
             <div className="flex flex-wrap items-center gap-2">
-              <span className="rounded-xl bg-[#0f766e] px-3 py-1 text-sm font-extrabold text-white">
-                Bus {activeRoute.routeNo}
+              <span
+                className={`rounded-xl px-3 py-1 text-sm font-extrabold text-white ${
+                  activeRoute.serviceType === "BRT" ? "bg-[#0f766e]" : "bg-blue-700"
+                }`}
+              >
+                {activeRoute.serviceType} {activeRoute.routeNo}
               </span>
-              <span className="text-base font-bold text-slate-700">
-                {t.towards} {activeRoute.destination}
+
+              <span
+                className={`rounded-full px-2.5 py-0.5 text-xs font-bold ${
+                  activeRoute.serviceType === "BRT"
+                    ? "bg-teal-50 text-[#0f766e] ring-1 ring-teal-200"
+                    : "bg-blue-50 text-blue-800 ring-1 ring-blue-200"
+                }`}
+              >
+                {activeRoute.serviceType === "BRT"
+                  ? "Median BRTS Station (Turnstile)"
+                  : "Roadside City Bus Bay"}
               </span>
-              {activeRoute.note && (
-                <span className="rounded-full bg-slate-100 px-2.5 py-0.5 text-xs font-semibold text-slate-600">
-                  {activeRoute.note}
+
+              {activeRoute.direction === "clockwise" && (
+                <span className="inline-flex items-center gap-1 rounded-full bg-slate-100 px-2.5 py-0.5 text-xs font-bold text-slate-700">
+                  <RotateCw className="h-3 w-3" /> Clockwise Loop
                 </span>
               )}
-              <span className="rounded-full bg-emerald-50 px-2.5 py-0.5 text-xs font-bold text-emerald-800 ring-1 ring-emerald-200">
-                Full corridor ~{activeRouteSavings.km.toFixed(1)} km • Save {activeRouteSavings.savedPercent}% vs Auto
-              </span>
-            </div>
-
-            {activeRouteStops.length > 0 && (
-              <div className="mt-2.5 flex flex-wrap items-center gap-1.5 text-xs text-slate-600">
-                <span className="font-bold text-slate-700">Path:</span>
-                {activeRouteStops.map((s, idx) => (
-                  <span key={`${s.id}-${idx}`} className="inline-flex items-center gap-1">
-                    <button
-                      type="button"
-                      onClick={() => prefs.setSelectedStopId(s.id)}
-                      className={`rounded-lg px-2 py-0.5 font-semibold transition ${
-                        s.id === selectedStop.id
-                          ? "bg-[#0f766e] text-white"
-                          : "bg-slate-100 text-slate-700 hover:bg-slate-200"
-                      }`}
-                    >
-                      {s.name}
-                    </button>
-                    {idx < activeRouteStops.length - 1 && (
-                      <span className="text-slate-400">→</span>
-                    )}
-                  </span>
-                ))}
-              </div>
-            )}
-
-            {/* Big 40px ETA Display */}
-            <div className="mt-3">
-              {!activeRoute.liveUnitId ? (
-                <p className="m-0 text-xl font-extrabold text-slate-800">
-                  {t.noDeviceOnRoute}
-                </p>
-              ) : isFreshLive && eta ? (
-                <>
-                  <div className="flex flex-wrap items-baseline gap-3">
-                    <span className="text-[40px] leading-none font-extrabold tracking-tight text-slate-900">
-                      {eta.minutes} {t.min}
-                    </span>
-                    <span className="text-base font-bold text-emerald-700">
-                      • {selectedStop.name} ({eta.stopsAway} {t.stopsAway})
-                    </span>
-                  </div>
-                  <p className="mt-2 mb-0 text-sm font-semibold text-slate-600">
-                    Bus {activeRoute.routeNo} {t.arrivesIn} {eta.minutes} {t.min} ·{" "}
-                    {t.updatedAgo} {ageInfo.label}
-                  </p>
-                </>
-              ) : isOldPos ? (
-                <div className="flex items-start gap-2.5 text-[#b45309]">
-                  <AlertTriangle className="mt-1 h-5 w-5 shrink-0" />
-                  <div>
-                    <p className="m-0 text-xl font-extrabold">
-                      {t.lastSeenPrefix} {ageInfo.label}
-                    </p>
-                    <p className="mt-0.5 mb-0 text-sm font-semibold">
-                      {t.arrivalMayBeWrong}
-                    </p>
-                  </div>
-                </div>
-              ) : activeRoute.liveUnitId && tracker.status === "CONNECTING" ? (
-                <p className="m-0 text-xl font-extrabold text-[#b45309]">
-                  {t.statusChecking}...
-                </p>
-              ) : (
-                <p className="m-0 text-xl font-extrabold text-[#4b5563]">
-                  {t.statusOffline} — {t.noDeviceOnRoute}
-                </p>
+              {activeRoute.direction === "anticlockwise" && (
+                <span className="inline-flex items-center gap-1 rounded-full bg-slate-100 px-2.5 py-0.5 text-xs font-bold text-slate-700">
+                  <RotateCcw className="h-3 w-3" /> Anti-Clockwise Loop
+                </span>
+              )}
+              {activeRoute.isExpress && (
+                <span className="rounded-full bg-amber-100 px-2.5 py-0.5 text-xs font-extrabold text-amber-900">
+                  Express
+                </span>
               )}
             </div>
+
+            <h1 className="mt-2.5 mb-0 text-lg font-extrabold text-slate-900 sm:text-xl">
+              {currentOrigin} → {currentDest}
+            </h1>
+
+            <div className="mt-2.5 flex flex-wrap items-baseline gap-3">
+              {isFreshLive && eta ? (
+                <>
+                  <span className="text-[36px] leading-none font-extrabold tracking-tight text-slate-900">
+                    {eta.minutes} {t.min}
+                  </span>
+                  <span className="text-sm font-bold text-emerald-700">
+                    Live GPS at {selectedStop.name} ({eta.stopsAway} {t.stopsAway})
+                  </span>
+                </>
+              ) : schedule.isOperating ? (
+                <>
+                  <span className="text-[34px] leading-none font-extrabold tracking-tight text-slate-900">
+                    ~{schedule.nextInMins[0]} {t.min}
+                  </span>
+                  <span className="text-sm font-bold text-[#0f766e]">
+                    Scheduled at {selectedStop.name} • Every {schedule.currentHeadwayMin} min (
+                    {schedule.periodLabel})
+                  </span>
+                </>
+              ) : (
+                <span className="inline-flex items-center gap-2 text-base font-extrabold text-slate-700">
+                  <Clock className="h-4 w-4 text-[#0f766e]" />
+                  Night hours — First bus {activeRoute.firstBus} AM, last bus {activeRoute.lastBus} PM
+                </span>
+              )}
+            </div>
+
+            <p className="mt-1.5 mb-0 text-xs font-semibold text-slate-500">
+              Corridor: {activeRoute.distanceKmExact} km (~{activeRoute.typicalMinutes} min end-to-end)
+              • Stage Fare ₹{routeFare.busFareInr} (₹{routeFare.appDiscountFareInr} with 20% app
+              discount) • Hours: {schedule.operatingWindow}
+            </p>
           </div>
 
-          <div className="flex flex-wrap items-center gap-2.5">
+          {/* Right Controls: Reverse Direction, Save, Map Toggle */}
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              onClick={handleFlipDirection}
+              className="inline-flex min-h-[44px] items-center gap-1.5 rounded-2xl border border-slate-300 bg-white px-3.5 text-xs font-bold text-slate-800 transition hover:border-[#0f766e] hover:text-[#0f766e]"
+            >
+              <Repeat className="h-4 w-4" />
+              {reversedLoopRoute
+                ? `Switch to ${reversedLoopRoute.routeNo}`
+                : "Reverse direction"}
+            </button>
+
             <button
               type="button"
               onClick={() => prefs.toggleSavedBus(activeRoute.routeKey)}
-              className={`inline-flex min-h-[48px] items-center gap-2 rounded-2xl border px-4 text-sm font-bold transition active:scale-95 ${
+              className={`inline-flex min-h-[44px] items-center gap-1.5 rounded-2xl border px-3.5 text-xs font-bold transition ${
                 isSaved
                   ? "border-amber-300 bg-amber-50 text-amber-800"
                   : "border-slate-300 bg-white text-slate-700 hover:border-[#0f766e]"
@@ -618,25 +756,69 @@ export function TrackerPage() {
             <button
               type="button"
               onClick={() => setShowMap((prev) => !prev)}
-              className="inline-flex min-h-[48px] items-center gap-2 rounded-2xl bg-[#0f766e] px-4 text-sm font-bold text-white shadow-sm transition hover:bg-[#115e59] active:scale-95"
+              className="inline-flex min-h-[44px] items-center gap-1.5 rounded-2xl bg-[#0f766e] px-3.5 text-xs font-bold text-white shadow-sm hover:bg-[#115e59]"
             >
               <MapIcon className="h-4 w-4" />
               {showMap ? t.hideMap : t.showMap}
             </button>
           </div>
         </div>
+
+        {/* Full Ordered Stops Strip (Zero 8-stop blind spots!) */}
+        {activeRouteStops.length > 0 && (
+          <div className="mt-4 border-t border-slate-100 pt-3">
+            <div className="mb-2 flex items-center justify-between gap-2">
+              <span className="text-[11px] font-extrabold uppercase tracking-wider text-slate-400">
+                Full Route Sequence ({activeRouteStops.length} stations — tap any stop to set boarding bay)
+              </span>
+              <a
+                href={OFFICIAL_SITILINK_LINKS.liveBusInfo}
+                target="_blank"
+                rel="noreferrer"
+                className="inline-flex items-center gap-1 text-xs font-bold text-[#0f766e] hover:underline"
+              >
+                Verify Live on Sitilink <ExternalLink className="h-3 w-3" />
+              </a>
+            </div>
+            <div className="flex flex-wrap items-center gap-1.5 text-xs">
+              {activeRouteStops.map((s, idx) => (
+                <span key={`${s.id}-${idx}`} className="inline-flex items-center gap-1">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      prefs.setSelectedStopId(s.id);
+                      setFocusStopId(s.id);
+                    }}
+                    className={`rounded-xl px-2.5 py-1 font-bold transition ${
+                      s.id === selectedStop.id
+                        ? "bg-[#0f766e] text-white"
+                        : "bg-slate-100 text-slate-700 hover:bg-teal-50 hover:text-[#0f766e]"
+                    }`}
+                  >
+                    {idx + 1}. {s.name}
+                  </button>
+                  {idx < activeRouteStops.length - 1 && (
+                    <span className="text-slate-400">→</span>
+                  )}
+                </span>
+              ))}
+            </div>
+          </div>
+        )}
       </section>
 
-      {/* Map + Rider Arrival Card (Map only loaded when showMap is true) */}
+      {/* 3. LIVE & CORRIDOR MAP + RIDER DETAIL PANEL */}
       {showMap && (
         <div className="grid grid-cols-1 items-start gap-5 lg:grid-cols-[minmax(0,1fr)_380px]">
           <TrackerMap
-            location={activeRoute.liveUnitId ? tracker.location : null}
-            status={activeRoute.liveUnitId ? tracker.status : "OFFLINE"}
+            location={isFreshLive ? tracker.location : null}
+            status={isFreshLive ? "LIVE" : "OFFLINE"}
             userLocation={userCoords}
-            nearestStop={nearestInfo?.stop ?? null}
+            nearestStop={nearbyTop3[0]?.stop ?? null}
+            focusStop={focusedStopObj}
             highlightedRoute={{
-              label: `Bus ${activeRoute.routeNo}: ${activeRoute.origin} → ${activeRoute.destination}`,
+              label: `${activeRoute.serviceType} ${activeRoute.routeNo}: ${currentOrigin} → ${currentDest}`,
+              serviceType: activeRoute.serviceType,
               stops: activeRouteStops,
             }}
           />
@@ -649,6 +831,22 @@ export function TrackerPage() {
           />
         </div>
       )}
+
+      {/* Compact Official Quick Bar */}
+      <div className="mt-5 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-slate-200 bg-white px-4 py-3 text-xs">
+        <span className="inline-flex items-center gap-2 font-bold text-slate-700">
+          <Ticket className="h-4 w-4 text-[#0f766e]" />
+          Tip: Book on Suman Pravas / Sitilink App or scan Surat Money Card for 20% off tickets & ₹40 Daily Pass.
+        </span>
+        <div className="flex flex-wrap items-center gap-3 font-bold">
+          <Link to="/routes" className="text-[#0f766e] hover:underline">
+            Browse all 85 routes
+          </Link>
+          <Link to="/alerts" search={{ route: activeRoute.routeKey }} className="inline-flex items-center gap-1 text-[#0f766e] hover:underline">
+            <Bell className="h-3.5 w-3.5" /> Arrival alert
+          </Link>
+        </div>
+      </div>
     </AppShell>
   );
 }

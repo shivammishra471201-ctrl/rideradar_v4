@@ -8,7 +8,7 @@ import {
   Scripts,
   type ErrorComponentProps,
 } from "@tanstack/react-router";
-import { type ReactNode } from "react";
+import { useEffect, type ReactNode } from "react";
 
 import appCss from "../styles.css?url";
 
@@ -69,8 +69,9 @@ function ErrorComponent({ error, reset }: ErrorComponentProps) {
   );
 }
 
-const TITLE = "Rideradar — Live Tracker";
-const DESCRIPTION = "Live GPS tracking for the Rideradar T-Beam device in Surat.";
+const TITLE = "TrackOurBus — Surat BRTS & City Bus Live Guide";
+const DESCRIPTION =
+  "Plan Surat BRTS & Sitilink City Bus routes, check scheduled and live bus arrivals, find nearby stations, and compare official fares on TrackOurBus.";
 
 export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()({
   head: () => ({
@@ -84,12 +85,14 @@ export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()(
       { property: "og:title", content: TITLE },
       { property: "og:description", content: DESCRIPTION },
       { property: "og:type", content: "website" },
-      { property: "og:site_name", content: "Rideradar" },
+      { property: "og:site_name", content: "TrackOurBus" },
       { name: "twitter:card", content: "summary_large_image" },
       { name: "twitter:title", content: TITLE },
       { name: "twitter:description", content: DESCRIPTION },
     ],
     links: [
+      { rel: "canonical", href: "https://www.trackourbus.com/" },
+      { rel: "manifest", href: "/manifest.webmanifest" },
       { rel: "preconnect", href: "https://fonts.googleapis.com" },
       { rel: "preconnect", href: "https://fonts.gstatic.com", crossOrigin: "anonymous" },
       {
@@ -122,6 +125,14 @@ function RootShell({ children }: { children: ReactNode }) {
 
 function RootComponent() {
   const { queryClient } = Route.useRouteContext();
+
+  useEffect(() => {
+    if (typeof window !== "undefined" && "serviceWorker" in navigator) {
+      navigator.serviceWorker.register("/sw.js").catch(() => {
+        // SW registration optional in unsupported browsers
+      });
+    }
+  }, []);
 
   return (
     <QueryClientProvider client={queryClient}>

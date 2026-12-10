@@ -1,6 +1,6 @@
 export type Lang = "en" | "gu" | "hi";
 
-const LANG_KEY = "rideradar_lang_v1";
+const LANG_KEY = "trackourbus_lang_v1";
 
 export function getSavedLang(): Lang {
   if (typeof window === "undefined") return "en";
@@ -30,8 +30,8 @@ export const COPY: Record<
     navAlerts: string;
     navMore: string;
     statusLive: string;
+    statusScheduled: string;
     statusDelayed: string;
-    statusOffline: string;
     statusChecking: string;
     searchPlaceholder: string;
     nearestStop: string;
@@ -43,17 +43,14 @@ export const COPY: Record<
     min: string;
     stopsAway: string;
     updatedAgo: string;
-    lastSeenPrefix: string;
-    arrivalMayBeWrong: string;
-    noDeviceOnRoute: string;
+    scheduleFallback: string;
     offlineTimetable: string;
     alertMe: string;
     alertSetPrefix: string;
     shareMyBus: string;
     emergencyCall: string;
-    slideToCall: string;
     liveTrackingBadge: string;
-    routeInfoOnly: string;
+    scheduledBadge: string;
     showMap: string;
     hideMap: string;
     save: string;
@@ -62,108 +59,99 @@ export const COPY: Record<
   }
 > = {
   en: {
-    navHome: "Home",
+    navHome: "Track",
     navRoutes: "Routes",
     navAlerts: "Alerts",
-    navMore: "More",
-    statusLive: "Live",
+    navMore: "Help & More",
+    statusLive: "Live GPS",
+    statusScheduled: "On Schedule",
     statusDelayed: "Delayed",
-    statusOffline: "Offline",
-    statusChecking: "Checking",
-    searchPlaceholder: "Search bus number or stop",
-    nearestStop: "Nearest stop",
+    statusChecking: "Syncing",
+    searchPlaceholder: "Search bus #, stop, or landmark (e.g. 12, SDB-1, SVNIT)",
+    nearestStop: "Your Stop",
     nearMe: "Near me",
-    chooseStop: "Choose your stop from the list",
-    mySavedBuses: "My saved buses",
-    noSavedBuses: "Star any bus on Routes for one-tap access here.",
+    chooseStop: "Choose a Surat BRTS or City stop below",
+    mySavedBuses: "Saved routes",
+    noSavedBuses: "Star any bus route for instant 1-tap tracking here.",
     arrivesIn: "arrives in",
     min: "min",
     stopsAway: "stops away",
     updatedAgo: "updated",
-    lastSeenPrefix: "Last seen",
-    arrivalMayBeWrong: "Arrival time may be wrong.",
-    noDeviceOnRoute: "Live tracking is not available on this route yet.",
-    offlineTimetable: "You are offline. Showing saved timetable.",
-    alertMe: "Alert me",
-    alertSetPrefix: "We will tell you when",
-    shareMyBus: "Share my bus",
-    emergencyCall: "Emergency: call 112",
-    slideToCall: "Hold or confirm to call 112",
-    liveTrackingBadge: "Live",
-    routeInfoOnly: "Route info only",
-    showMap: "Show live map",
+    scheduleFallback: "Showing official Sitilink scheduled headway.",
+    offlineTimetable: "Offline mode — saved routes and full 85-bus timetable are ready.",
+    alertMe: "Set Alert",
+    alertSetPrefix: "Reminder set for",
+    shareMyBus: "Share route",
+    emergencyCall: "Safety Helpline (112)",
+    liveTrackingBadge: "Live GPS",
+    scheduledBadge: "Timetable",
+    showMap: "Show map",
     hideMap: "Hide map",
     save: "Save",
     saved: "Saved",
     towards: "Towards",
   },
   gu: {
-    navHome: "હોમ",
+    navHome: "ટ્રેક",
     navRoutes: "રૂટ્સ",
     navAlerts: "અલર્ટ",
-    navMore: "વધુ",
-    statusLive: "લાઇવ",
+    navMore: "મદદ અને વધુ",
+    statusLive: "લાઇવ GPS",
+    statusScheduled: "સમયપત્રક મુજબ",
     statusDelayed: "વિલંબિત",
-    statusOffline: "ઓફલાઇન",
-    statusChecking: "તપાસે છે",
-    searchPlaceholder: "બસ નંબર અથવા સ્ટોપ શોધો",
-    nearestStop: "નજીકનું સ્ટોપ",
+    statusChecking: "અપડેટ થાય છે",
+    searchPlaceholder: "બસ નંબર, સ્ટોપ અથવા વિસ્તાર શોધો (દા.ત. 12, SDB-1, SVNIT)",
+    nearestStop: "તમારું સ્ટોપ",
     nearMe: "મારી નજીક",
-    chooseStop: "યાદીમાંથી તમારું સ્ટોપ પસંદ કરો",
-    mySavedBuses: "મારી સેવ કરેલી બસ",
-    noSavedBuses: "ઝડપી એક્સેસ માટે રૂટ્સમાંથી કોઈપણ બસ સ્ટાર કરો.",
+    chooseStop: "નીચેથી સુરત BRTS અથવા સિટી બસ સ્ટોપ પસંદ કરો",
+    mySavedBuses: "સેવ કરેલા રૂટ્સ",
+    noSavedBuses: "ઝડપી એક્સેસ માટે કોઈપણ બસ રૂટને સ્ટાર કરો.",
     arrivesIn: "આવશે",
     min: "મિનિટ",
     stopsAway: "સ્ટોપ દૂર",
     updatedAgo: "અપડેટ",
-    lastSeenPrefix: "છેલ્લે જોવાયું",
-    arrivalMayBeWrong: "આગમન સમય ખોટો હોઈ શકે છે.",
-    noDeviceOnRoute: "આ રૂટ પર હજી લાઇવ ટ્રેકિંગ ઉપલબ્ધ નથી.",
-    offlineTimetable: "તમે ઓફલાઇન છો. સેવ કરેલ ટાઇમટેબલ બતાવે છે.",
-    alertMe: "મને અલર્ટ કરો",
-    alertSetPrefix: "અમે તમને જણાવીશું જ્યારે",
-    shareMyBus: "મારી બસ શેર કરો",
-    emergencyCall: "ઇમરજન્સી: 112 પર કૉલ કરો",
-    slideToCall: "112 કૉલ કરવા પુષ્ટિ કરો",
-    liveTrackingBadge: "લાઇવ",
-    routeInfoOnly: "માત્ર રૂટ માહિતી",
-    showMap: "લાઇવ નકશો જુઓ",
+    scheduleFallback: "અધિકૃત સિટીલિંક ટાઇમટેબલ મુજબ સમય.",
+    offlineTimetable: "ઓફલાઇન મોડ — 85 બસ રૂટનું ટાઇમટેબલ ઉપલબ્ધ છે.",
+    alertMe: "અલર્ટ લગાવો",
+    alertSetPrefix: "રિમાઇન્ડર સેટ:",
+    shareMyBus: "રૂટ શેર કરો",
+    emergencyCall: "ઇમરજન્સી હેલ્પલાઇન (112)",
+    liveTrackingBadge: "લાઇવ GPS",
+    scheduledBadge: "ટાઇમટેબલ",
+    showMap: "નકશો જુઓ",
     hideMap: "નકશો છુપાવો",
     save: "સેવ",
     saved: "સેવ્ડ",
     towards: "તરફ",
   },
   hi: {
-    navHome: "होम",
+    navHome: "ट्रैक",
     navRoutes: "रूट्स",
     navAlerts: "अलर्ट",
-    navMore: "अधिक",
-    statusLive: "लाइव",
+    navMore: "मदद और अधिक",
+    statusLive: "लाइव GPS",
+    statusScheduled: "समय के अनुसार",
     statusDelayed: "देरी से",
-    statusOffline: "ऑफलाइन",
-    statusChecking: "जांच रहा है",
-    searchPlaceholder: "बस नंबर या स्टॉप खोजें",
-    nearestStop: "नज़दीकी स्टॉप",
+    statusChecking: "अपडेट हो रहा है",
+    searchPlaceholder: "बस नंबर, स्टॉप या जगह खोजें (जैसे 12, SDB-1, SVNIT)",
+    nearestStop: "आपका स्टॉप",
     nearMe: "मेरे पास",
-    chooseStop: "लिस्ट से अपना स्टॉप चुनें",
-    mySavedBuses: "मेरी सेव की गई बसें",
-    noSavedBuses: "एक-टैप के लिए रूट्स में किसी भी बस को स्टार करें।",
+    chooseStop: "नीचे से सूरत BRTS या सिटी स्टॉप चुनें",
+    mySavedBuses: "सेव किए गए रूट्स",
+    noSavedBuses: "त्वरित उपयोग के लिए किसी भी बस रूट को स्टार करें।",
     arrivesIn: "आ रही है",
     min: "मिनट",
     stopsAway: "स्टॉप दूर",
     updatedAgo: "अपडेट",
-    lastSeenPrefix: "आख़िरी लोकेशन",
-    arrivalMayBeWrong: "आने का समय गलत हो सकता है।",
-    noDeviceOnRoute: "इस रूट पर अभी लाइव ट्रैकिंग उपलब्ध नहीं है।",
-    offlineTimetable: "आप ऑफलाइन हैं। सेव किया गया टाइमटेबल दिख रहा है।",
+    scheduleFallback: "आधिकारिक सिटिलिंक समय सारिणी के अनुसार समय।",
+    offlineTimetable: "ऑफ़लाइन मोड — 85 बस रूट्स का टाइमटेबल उपलब्ध है।",
     alertMe: "अलर्ट लगाएं",
-    alertSetPrefix: "हम आपको बताएंगे जब",
-    shareMyBus: "मेरी बस शेयर करें",
-    emergencyCall: "इमरजेंसी: 112 पर कॉल करें",
-    slideToCall: "112 कॉल करने के लिए कन्फर्म करें",
-    liveTrackingBadge: "लाइव",
-    routeInfoOnly: "केवल रूट जानकारी",
-    showMap: "लाइव मैप देखें",
+    alertSetPrefix: "रिमाइंडर सेट:",
+    shareMyBus: "रूट शेयर करें",
+    emergencyCall: "आपातकालीन हेल्पलाइन (112)",
+    liveTrackingBadge: "लाइव GPS",
+    scheduledBadge: "टाइमटेबल",
+    showMap: "मैप देखें",
     hideMap: "मैप छुपाएं",
     save: "सेव",
     saved: "सेव्ड",

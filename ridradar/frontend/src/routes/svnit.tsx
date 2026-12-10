@@ -1,7 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import { createFileRoute, Link } from "@tanstack/react-router";
 import {
-  AlertTriangle,
   BusFront,
   Clock,
   Compass,
@@ -34,9 +33,10 @@ function SvnitSegmentPage() {
   const [userCoords, setUserCoords] = useState<{ lat: number; lng: number } | null>(null);
   const [locError, setLocError] = useState(false);
   const [copied, setCopied] = useState(false);
-  const [nowMs, setNowMs] = useState(() => Date.now());
+  const [nowMs, setNowMs] = useState(0);
 
   useEffect(() => {
+    setNowMs(Date.now());
     const t = window.setInterval(() => setNowMs(Date.now()), 5000);
     return () => window.clearInterval(t);
   }, []);
@@ -57,8 +57,6 @@ function SvnitSegmentPage() {
     Boolean(tracker.location) &&
     tracker.status === "LIVE" &&
     ageInfo.ageSec <= 90;
-  const isDelayed =
-    Boolean(activeRoute.liveUnitId) && Boolean(tracker.location) && !isFreshLive;
 
   const eta =
     isFreshLive && tracker.location
@@ -86,7 +84,7 @@ function SvnitSegmentPage() {
 
   const handleNearMe = () => {
     setLocError(false);
-    if (!navigator.geolocation) {
+    if (typeof navigator === "undefined" || !navigator.geolocation) {
       setLocError(true);
       return;
     }
@@ -111,9 +109,9 @@ function SvnitSegmentPage() {
   };
 
   const handleShare = async () => {
-    const shareUrl = `${window.location.origin}/svnit`;
+    const shareUrl = "https://www.trackourbus.com/svnit";
     try {
-      await navigator.clipboard.writeText(shareUrl);
+      await navigator.clipboard?.writeText(shareUrl);
       setCopied(true);
       window.setTimeout(() => setCopied(false), 2000);
     } catch {
@@ -137,13 +135,13 @@ function SvnitSegmentPage() {
             </span>
             <div>
               <span className="text-xs font-extrabold uppercase tracking-wider text-[#0f766e]">
-                SVNIT Surat Campus Segment
+                SVNIT Surat Campus Shuttle
               </span>
               <h1 className="mt-0.5 mb-0 text-2xl font-extrabold tracking-tight text-slate-900">
-                SVNIT Campus Shuttle & Gate Transfers
+                Campus Loop &amp; Main Gate BRTS Transfers
               </h1>
               <p className="mt-1 mb-0 text-sm text-slate-600">
-                Track inside-campus shuttles from Main Gate to Library, CRC Academic Blocks & Hostels.
+                Shuttle coverage from SVNIT Main Gate to Library, CRC Academic Blocks, SAC &amp; Hostels.
               </p>
             </div>
           </div>
@@ -155,11 +153,11 @@ function SvnitSegmentPage() {
               className="inline-flex min-h-[42px] items-center gap-1.5 rounded-2xl border border-slate-200 bg-white px-3.5 text-xs font-bold text-slate-700 hover:border-[#0f766e] hover:text-[#0f766e]"
             >
               <BusFront className="h-4 w-4" />
-              City BRTS at Main Gate
+              City BRTS 12 / 14 at Gate
             </Link>
             <button
               type="button"
-              onClick={handleShare}
+              onClick={() => void handleShare()}
               className="inline-flex min-h-[42px] items-center gap-1.5 rounded-2xl bg-[#0f766e] px-3.5 text-xs font-bold text-white hover:bg-[#115e59]"
             >
               <Share2 className="h-4 w-4" />
@@ -178,6 +176,7 @@ function SvnitSegmentPage() {
           <div className="mt-2.5 grid grid-cols-1 gap-2 sm:grid-cols-2">
             {SVNIT_ROUTES.map((r) => {
               const selected = r.id === activeRoute.id;
+              const routeLive = Boolean(r.liveUnitId) && isFreshLive;
               return (
                 <button
                   key={r.id}
@@ -201,12 +200,12 @@ function SvnitSegmentPage() {
                       className={`text-[11px] font-bold ${
                         selected
                           ? "text-emerald-200"
-                          : r.liveUnitId
+                          : routeLive
                             ? "text-emerald-700"
                             : "text-slate-500"
                       }`}
                     >
-                      {r.liveUnitId ? "Live GPS" : "Schedule info"}
+                      {routeLive ? "Live GPS" : "Schedule"}
                     </span>
                   </div>
                   <p className="mt-2 mb-0 text-sm font-extrabold">{r.name}</p>
@@ -235,7 +234,7 @@ function SvnitSegmentPage() {
               className="inline-flex min-h-[38px] items-center gap-1.5 rounded-xl bg-teal-50 px-3 text-xs font-bold text-[#0f766e] hover:bg-teal-100"
             >
               <LocateFixed className="h-4 w-4" />
-              Find nearest campus stop
+              Find nearest stop
             </button>
           </div>
 
@@ -255,7 +254,7 @@ function SvnitSegmentPage() {
           {nearestCampusStop && userCoords && (
             <div className="mt-2.5 flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-blue-200 bg-blue-50 px-3 py-2 text-xs">
               <span className="font-bold text-blue-900">
-                Nearest: {nearestCampusStop.stop.name} ({nearestCampusStop.km.toFixed(2)} km)
+                Nearest: {nearestCampusStop.stop.name} ({Math.round(nearestCampusStop.km * 1000)} m)
               </span>
               <a
                 href={`https://www.google.com/maps/dir/?api=1&origin=${userCoords.lat},${userCoords.lng}&destination=${nearestCampusStop.stop.lat},${nearestCampusStop.stop.lng}&travelmode=walking`}
@@ -277,11 +276,11 @@ function SvnitSegmentPage() {
         </section>
       </div>
 
-      {/* Live Map + Shuttle Stops */}
+      {/* Map + Shuttle Stops */}
       <div className="grid grid-cols-1 items-start gap-5 lg:grid-cols-[minmax(0,1fr)_380px]">
         <TrackerMap
-          location={activeRoute.liveUnitId ? tracker.location : null}
-          status={activeRoute.liveUnitId ? tracker.status : "OFFLINE"}
+          location={isFreshLive ? tracker.location : null}
+          status={isFreshLive ? "LIVE" : "OFFLINE"}
           userLocation={userCoords}
           nearestStop={nearestCampusStop?.stop ?? null}
           showDefaultBrtsStops={false}
@@ -305,45 +304,30 @@ function SvnitSegmentPage() {
             </div>
             <span
               className={`rounded-full px-2.5 py-1 text-xs font-bold ${
-                isFreshLive
-                  ? "bg-emerald-50 text-emerald-800"
-                  : isDelayed
-                    ? "bg-amber-50 text-[#b45309]"
-                    : "bg-slate-100 text-[#4b5563]"
+                isFreshLive ? "bg-emerald-50 text-emerald-800" : "bg-teal-50 text-[#0f766e]"
               }`}
             >
-              {isFreshLive ? "Live" : isDelayed ? "Delayed" : "Schedule"}
+              {isFreshLive ? "Live GPS" : "On Schedule"}
             </span>
           </div>
 
-          <div className="mt-4 rounded-2xl border border-slate-200 bg-slate-50 p-4">
-            {!activeRoute.liveUnitId ? (
-              <div className="flex items-start gap-2 text-slate-700">
-                <Clock className="mt-0.5 h-4 w-4 shrink-0 text-[#0f766e]" />
-                <p className="m-0 text-sm font-semibold">
-                  Schedule view only — {activeRoute.schedule}.
-                </p>
-              </div>
-            ) : isFreshLive && eta ? (
+          <div className="mt-4 rounded-2xl border border-teal-200/80 bg-teal-50/50 p-4">
+            {isFreshLive && eta ? (
               <>
                 <p className="m-0 text-3xl font-extrabold text-slate-900">
                   {eta.minutes} min
                 </p>
                 <p className="mt-1 mb-0 text-xs font-semibold text-slate-600">
-                  Arrives at {selectedStop.name} • Updated {ageInfo.label}
+                  Live GPS ETA at {selectedStop.name} • Updated {ageInfo.label}
                 </p>
               </>
-            ) : isDelayed ? (
-              <div className="flex items-start gap-2 text-[#b45309]">
-                <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />
-                <p className="m-0 text-xs font-bold">
-                  Last seen {ageInfo.label} — arrival timing may vary.
+            ) : (
+              <div className="flex items-start gap-2 text-slate-800">
+                <Clock className="mt-0.5 h-4 w-4 shrink-0 text-[#0f766e]" />
+                <p className="m-0 text-sm font-bold">
+                  Scheduled Shuttle: {activeRoute.schedule}
                 </p>
               </div>
-            ) : (
-              <p className="m-0 text-sm font-bold text-slate-600">
-                Shuttle tracker offline — follow regular campus loop ({activeRoute.schedule}).
-              </p>
             )}
           </div>
 

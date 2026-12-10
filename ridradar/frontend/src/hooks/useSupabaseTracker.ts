@@ -2,52 +2,88 @@ import { useEffect, useState } from "react";
 import { supabase, supabaseConfigured } from "@/lib/supabase";
 import type { TrackerLocation, TrackerStatus } from "@/types/telemetry";
 
-export const TRACKER_STALE_THRESHOLD_MS = 90_000;
-type TrackerState = { location: TrackerLocation | null; status: TrackerStatus; loading: boolean; error: string | null };
+export const TRACKER_LIVE_MAX_AGE_MS = 90_000; // <= 90s = Fresh Live GPS
+export const TRACKER_EXPIRE_MAX_AGE_MS = 15 * 60_000; // > 15m = Expired, hide dead pin & show schedule!
+
+type TrackerState = {
+  location: TrackerLocation | null;
+  rawLastLocation: TrackerLocation | null;
+  status: TrackerStatus;
+  loading: boolean;
+  error: string | null;
+};
 
 function parseLocation(row: Record<string, unknown>): TrackerLocation | null {
   const latitude = Number(row.lat);
   const longitude = Number(row.lng);
   if (!Number.isFinite(latitude) || !Number.isFinite(longitude)) return null;
   return {
-    id: String(row.id ?? "tbeam_001"),
+    id: String(row.id ?? "unit_01"),
     latitude,
     longitude,
-    receivedAt: typeof row.updated_at === "string" ? row.updated_at : new Date().toISOString(),
+    receivedAt:
+      typeof row.updated_at === "string"
+        ? row.updated_at
+        : new Date().toISOString(),
     speed: row.speed !== undefined && row.speed !== null ? Number(row.speed) : null,
-    satellites: row.satellites !== undefined && row.satellites !== null ? Number(row.satellites) : null,
-    heading: row.heading !== undefined && row.heading !== null ? Number(row.heading) : null,
+    satellites:
+      row.satellites !== undefined && row.satellites !== null
+        ? Number(row.satellites)
+        : null,
+    heading:
+      row.heading !== undefined && row.heading !== null ? Number(row.heading) : null,
   };
 }
 
 export function useSupabaseTracker(): TrackerState {
-  const [state, setState] = useState<TrackerState>({ location: null, status: "CONNECTING", loading: true, error: null });
+  const [state, setState] = useState<TrackerState>({
+    location: null,
+    rawLastLocation: null,
+    status: "CONNECTING",
+    loading: true,
+    error: null,
+  });
+  const [nowMs, setNowMs] = useState<number>(0);
+
   useEffect(() => {
+    setNowMs(Date.now());
+    const tick = window.setInterval(() => setNowMs(Date.now()), 5_000);
+
     const client = supabase;
     if (!supabaseConfigured || !client) {
-      setState({ location: null, status: "OFFLINE", loading: false, error: "Supabase is not configured." });
-      return;
+      setState({
+        location: null,
+        rawLastLocation: null,
+        status: "OFFLINE",
+        loading: false,
+        error: null,
+      });
+      return () => window.clearInterval(tick);
     }
+
     let mounted = true;
     const applyRows = (rows: unknown[]) => {
-      const next = rows.map((row) => parseLocation(row as Record<string, unknown>)).find(Boolean) ?? null;
-      if (mounted) {
-        setState((previous) => {
-          const sameCoordsAndTime = Boolean(
-            previous.location &&
-            next &&
-            previous.location.id === next.id &&
-            previous.location.latitude === next.latitude &&
-            previous.location.longitude === next.longitude &&
-            previous.location.receivedAt === next.receivedAt
-          );
-          if (sameCoordsAndTime && previous.location) {
-            return { location: previous.location, status: "LIVE", loading: false, error: null };
-          }
-          return { location: next, status: next ? "LIVE" : "OFFLINE", loading: false, error: null };
-        });
-      }
+      const next =
+        rows.map((row) => parseLocation(row as Record<string, unknown>)).find(Boolean) ??
+        null;
+      if (!mounted) return;
+      const ageMs = next ? Date.now() - Date.parse(next.receivedAt) : Infinity;
+      const expired = ageMs > TRACKER_EXPIRE_MAX_AGE_MS;
+      const derivedStatus: TrackerStatus = !next
+        ? "OFFLINE"
+        : ageMs <= TRACKER_LIVE_MAX_AGE_MS
+          ? "LIVE"
+          : "OFFLINE";
+
+      setState({
+        location: expired ? null : next,
+        rawLastLocation: next,
+        status: derivedStatus,
+        loading: false,
+        error: null,
+      });
     };
+
     const load = async () => {
       const { data, error } = await client
         .from("buses")
@@ -56,24 +92,58 @@ export function useSupabaseTracker(): TrackerState {
         .limit(1);
       if (!mounted) return;
       if (error) {
-        console.error("Unable to read buses from Supabase", error);
-        setState({ location: null, status: "OFFLINE", loading: false, error: "Unable to retrieve the latest tracker location." });
+        setState((prev) => ({
+          ...prev,
+          location: null,
+          status: "OFFLINE",
+          loading: false,
+          error: "Live feed temporarily unavailable — showing official schedules.",
+        }));
         return;
       }
       applyRows(data ?? []);
     };
+
     void load();
-    const interval = window.setInterval(() => void load(), 5_000);
-    const channel = client.channel("buses-tracker").on("postgres_changes", { event: "*", schema: "public", table: "buses" }, (payload) => {
-      const next = parseLocation((payload.new ?? {}) as Record<string, unknown>);
-      if (mounted && next) setState({ location: next, status: "LIVE", loading: false, error: null });
-    }).subscribe();
+    const interval = window.setInterval(() => void load(), 10_000);
+    const channel = client
+      .channel("buses-tracker")
+      .on(
+        "postgres_changes",
+        { event: "*", schema: "public", table: "buses" },
+        (payload) => {
+          const next = parseLocation((payload.new ?? {}) as Record<string, unknown>);
+          if (mounted && next) applyRows([payload.new]);
+        }
+      )
+      .subscribe();
+
     return () => {
       mounted = false;
+      window.clearInterval(tick);
       window.clearInterval(interval);
       void client.removeChannel(channel);
     };
   }, []);
-  const isStale = Boolean(state.location && Date.now() - Date.parse(state.location.receivedAt) > TRACKER_STALE_THRESHOLD_MS);
-  return isStale ? { ...state, status: "OFFLINE" } : state;
+
+  // Re-evaluate freshness smoothly on client ticks
+  if (nowMs > 0 && state.rawLastLocation) {
+    const ageMs = nowMs - Date.parse(state.rawLastLocation.receivedAt);
+    if (ageMs > TRACKER_EXPIRE_MAX_AGE_MS) {
+      return {
+        ...state,
+        location: null,
+        status: "OFFLINE",
+      };
+    }
+    if (ageMs > TRACKER_LIVE_MAX_AGE_MS) {
+      return {
+        ...state,
+        location: state.rawLastLocation,
+        status: "OFFLINE",
+      };
+    }
+  }
+
+  return state;
 }

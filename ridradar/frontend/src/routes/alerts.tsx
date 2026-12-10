@@ -1,5 +1,5 @@
-import { useEffect, useState } from "react";
-import { createFileRoute } from "@tanstack/react-router";
+import { useEffect, useMemo, useState } from "react";
+import { createFileRoute, useSearch } from "@tanstack/react-router";
 import {
   Bell,
   Check,
@@ -11,6 +11,8 @@ import { AppShell } from "@/components/AppShell";
 import {
   estimateEtaMinutes,
   findRouteByParam,
+  getScheduleStatus,
+  SURAT_BRTS_ROUTES,
   SURAT_STOPS,
 } from "@/data/suratBrts";
 import { formatDataAge, useRiderPrefs } from "@/hooks/useRiderPrefs";
@@ -19,29 +21,68 @@ import { COPY } from "@/lib/i18n";
 import { PageIntro } from "./-pageParts";
 
 export const Route = createFileRoute("/alerts")({
+  validateSearch: (search: Record<string, unknown>): { route?: string } => ({
+    ...(typeof search.route === "string" ? { route: search.route } : {}),
+  }),
   component: AlertsPage,
 });
 
 function AlertsPage() {
   const tracker = useSupabaseTracker();
   const prefs = useRiderPrefs();
+  const search = useSearch({ strict: false }) as { route?: string };
   const t = COPY[prefs.lang];
 
-  const [selectedMinutes, setSelectedMinutes] = useState<2 | 5 | 10>(
+  const [selectedRouteKey, setSelectedRouteKey] = useState<string>(
+    search.route ?? prefs.alertConfig?.routeKey ?? prefs.lastRouteKey ?? "12"
+  );
+  const [selectedStopId, setSelectedStopId] = useState<string>(
+    prefs.alertConfig?.stopId ?? prefs.selectedStopId ?? "railway-station"
+  );
+  const [selectedMinutes, setSelectedMinutes] = useState<2 | 5 | 10 | 15 | 20 | 30>(
     prefs.alertConfig?.minutes ?? 5
   );
   const [shared, setShared] = useState(false);
-  const [emergencyArmed, setEmergencyArmed] = useState(false);
-  const [countdown, setCountdown] = useState<number | null>(null);
+  const [nowMs, setNowMs] = useState(0);
+  const [notifStatus, setNotifStatus] = useState<"default" | "granted" | "denied">("default");
 
-  const activeRoute = findRouteByParam("12")!;
-  const selectedStop =
-    SURAT_STOPS.find((s) => s.id === prefs.selectedStopId) ?? SURAT_STOPS[1];
-  const ageInfo = formatDataAge(tracker.location?.receivedAt, Date.now());
-  const isFresh = tracker.status === "LIVE" && ageInfo.ageSec <= 90;
+  useEffect(() => {
+    if (search.route) {
+      setSelectedRouteKey(search.route);
+      prefs.setLastRouteKey(search.route);
+    } else if (prefs.lastRouteKey) {
+      setSelectedRouteKey(prefs.lastRouteKey);
+    }
+  }, [search.route]);
+
+  useEffect(() => {
+    setNowMs(Date.now());
+    if (typeof Notification !== "undefined") {
+      setNotifStatus(Notification.permission);
+    }
+    const id = window.setInterval(() => setNowMs(Date.now()), 5000);
+    return () => window.clearInterval(id);
+  }, []);
+
+  const activeRoute = useMemo(
+    () => findRouteByParam(selectedRouteKey) ?? SURAT_BRTS_ROUTES[0],
+    [selectedRouteKey]
+  );
+
+  const selectedStop = useMemo(
+    () => SURAT_STOPS.find((s) => s.id === selectedStopId) ?? SURAT_STOPS[0],
+    [selectedStopId]
+  );
+
+  const ageInfo = formatDataAge(tracker.location?.receivedAt, nowMs);
+  const isFreshLive =
+    Boolean(activeRoute.liveUnitId) &&
+    Boolean(tracker.location) &&
+    tracker.status === "LIVE" &&
+    ageInfo.ageSec <= 90;
 
   const eta =
-    isFresh && tracker.location
+    isFreshLive && tracker.location
       ? estimateEtaMinutes(
           tracker.location.latitude,
           tracker.location.longitude,
@@ -50,40 +91,71 @@ function AlertsPage() {
         )
       : null;
 
-  useEffect(() => {
-    if (countdown === null) return;
-    if (countdown <= 0) {
-      window.location.href = "tel:112";
-      setCountdown(null);
-      setEmergencyArmed(false);
-      return;
-    }
-    const timer = window.setTimeout(() => setCountdown((c) => (c ?? 1) - 1), 1000);
-    return () => window.clearTimeout(timer);
-  }, [countdown]);
+  const schedule = getScheduleStatus(
+    activeRoute,
+    nowMs || Date.UTC(2026, 0, 1, 5, 30)
+  );
+  const nextScheduledMin = schedule.nextInMins[0] ?? null;
 
-  const handleSetAlert = async (mins: 2 | 5 | 10) => {
+  const handleSetAlert = async (mins: 2 | 5 | 10 | 15 | 20 | 30) => {
     setSelectedMinutes(mins);
-    prefs.setAlertConfig({ routeKey: activeRoute.routeKey, minutes: mins });
+    prefs.setAlertConfig({
+      routeKey: activeRoute.routeKey,
+      stopId: selectedStop.id,
+      minutes: mins,
+    });
+    prefs.setLastRouteKey(activeRoute.routeKey);
+    prefs.setSelectedStopId(selectedStop.id);
+
     if (typeof Notification !== "undefined" && Notification.permission === "default") {
       try {
-        await Notification.requestPermission();
+        const perm = await Notification.requestPermission();
+        setNotifStatus(perm);
       } catch {
-        // ignore
+        // ignore permission failure
       }
     }
   };
 
-  const shareMessage = `I am on Bus ${activeRoute.routeNo} towards ${activeRoute.destination}. Follow me: ${
-    typeof window !== "undefined"
-      ? `${window.location.origin}/tracking?route=${activeRoute.routeKey}`
-      : "https://rideradar-v4-five.vercel.app/tracking?route=12"
-  }`;
+  // Trigger Service Worker notification cleanly if ETA hits user window
+  useEffect(() => {
+    if (!prefs.alertConfig || notifStatus !== "granted") return;
+    const minsRemaining = eta?.minutes ?? nextScheduledMin;
+    if (minsRemaining === null || minsRemaining > prefs.alertConfig.minutes) return;
+
+    const triggerKey = `alert-fired-${prefs.alertConfig.routeKey}-${prefs.alertConfig.stopId}-${prefs.alertConfig.minutes}`;
+    try {
+      if (window.sessionStorage.getItem(triggerKey)) return;
+      window.sessionStorage.setItem(triggerKey, "1");
+      if ("serviceWorker" in navigator) {
+        void navigator.serviceWorker.ready.then((reg) => {
+          void reg.showNotification(
+            `${activeRoute.serviceType} ${activeRoute.routeNo} arriving in ~${minsRemaining} min`,
+            {
+              body: `Towards ${activeRoute.destination} at ${selectedStop.name}`,
+              icon: "/favicon.ico",
+            }
+          );
+        });
+      }
+    } catch {
+      // ignore notification failure
+    }
+  }, [eta?.minutes, nextScheduledMin, prefs.alertConfig, notifStatus, activeRoute, selectedStop]);
+
+  // Clean canonical production share URL (zero Vercel staging URL, zero space after '?')
+  const canonicalUrl = `https://www.trackourbus.com/tracking?route=${encodeURIComponent(activeRoute.routeKey)}`;
+  const shareMessage = isFreshLive
+    ? `Live Bus ${activeRoute.routeNo} (${activeRoute.origin} to ${activeRoute.destination}) at ${selectedStop.name}: ${canonicalUrl}`
+    : `Surat ${activeRoute.serviceType} ${activeRoute.routeNo} (${activeRoute.origin} to ${activeRoute.destination}) schedule & map: ${canonicalUrl}`;
 
   const handleShare = async () => {
     try {
       if (navigator.share) {
-        await navigator.share({ title: `Bus ${activeRoute.routeNo}`, text: shareMessage });
+        await navigator.share({
+          title: `${activeRoute.serviceType} ${activeRoute.routeNo}`,
+          text: shareMessage,
+        });
       } else {
         await navigator.clipboard?.writeText(shareMessage);
       }
@@ -102,13 +174,13 @@ function AlertsPage() {
       onLangChange={prefs.setLang}
     >
       <PageIntro
-        eyebrow="Rider Alerts & Safety"
-        title="Arrival Alert & Safety"
-        description="Set a bus arrival reminder for your stop, share your ride link, or access emergency help."
+        eyebrow="Commuter Alerts & Safety"
+        title="Arrival Alerts & Ride Share"
+        description="Choose any of Surat's 85 routes and any boarding station. Works with both live GPS and scheduled departure reminders."
       />
 
       <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
-        {/* Arrival Alarm Card */}
+        {/* Flexible Arrival Alarm Card */}
         <section className="rounded-3xl border border-slate-200 bg-white p-5 shadow-sm sm:p-6">
           <div className="flex items-center gap-2.5">
             <span className="grid h-10 w-10 place-items-center rounded-2xl bg-teal-50 text-[#0f766e]">
@@ -116,28 +188,76 @@ function AlertsPage() {
             </span>
             <div>
               <h2 className="m-0 text-lg font-extrabold text-slate-900">
-                Tell me when Bus {activeRoute.routeNo} is
+                Notify Before Arrival
               </h2>
-              <p className="m-0 text-sm text-slate-500">Stop: {selectedStop.name}</p>
+              <p className="m-0 text-xs font-semibold text-slate-500">
+                Pick any bus and boarding station below
+              </p>
             </div>
           </div>
 
-          <div className="mt-4 grid grid-cols-1 gap-2.5">
-            {([2, 5, 10] as const).map((mins) => {
-              const active = prefs.alertConfig?.minutes === mins;
+          <div className="mt-4 grid grid-cols-1 gap-3 sm:grid-cols-2">
+            <div>
+              <label className="mb-1 block text-xs font-bold text-slate-600">
+                Bus Route (85 services)
+              </label>
+              <select
+                aria-label="Alert bus route"
+                value={activeRoute.routeKey}
+                onChange={(e) => {
+                  setSelectedRouteKey(e.target.value);
+                  prefs.setLastRouteKey(e.target.value);
+                }}
+                className="min-h-[44px] w-full rounded-2xl border border-slate-300 bg-slate-50 px-3 text-sm font-bold text-slate-900 outline-none focus:border-[#0f766e] focus:bg-white"
+              >
+                {SURAT_BRTS_ROUTES.map((r) => (
+                  <option key={r.id} value={r.routeKey}>
+                    {r.serviceType} {r.routeNo} — {r.origin} ↔ {r.destination}
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            <div>
+              <label className="mb-1 block text-xs font-bold text-slate-600">
+                Boarding Station
+              </label>
+              <select
+                aria-label="Alert boarding station"
+                value={selectedStop.id}
+                onChange={(e) => {
+                  setSelectedStopId(e.target.value);
+                  prefs.setSelectedStopId(e.target.value);
+                }}
+                className="min-h-[44px] w-full rounded-2xl border border-slate-300 bg-slate-50 px-3 text-sm font-bold text-slate-900 outline-none focus:border-[#0f766e] focus:bg-white"
+              >
+                {SURAT_STOPS.map((s) => (
+                  <option key={s.id} value={s.id}>
+                    {s.name} ({s.area})
+                  </option>
+                ))}
+              </select>
+            </div>
+          </div>
+
+          <div className="mt-4 grid grid-cols-2 gap-2 sm:grid-cols-3">
+            {([2, 5, 10, 15, 20, 30] as const).map((mins) => {
+              const active =
+                prefs.alertConfig?.routeKey === activeRoute.routeKey &&
+                prefs.alertConfig?.minutes === mins;
               return (
                 <button
                   key={mins}
                   type="button"
                   onClick={() => void handleSetAlert(mins)}
-                  className={`flex min-h-[48px] items-center justify-between rounded-2xl border px-4 text-base font-bold transition active:scale-[0.99] ${
+                  className={`flex min-h-[46px] items-center justify-between rounded-2xl border px-3.5 text-sm font-bold transition active:scale-[0.99] ${
                     active
                       ? "border-[#0f766e] bg-teal-50 text-[#0f766e]"
                       : "border-slate-300 bg-white text-slate-800 hover:border-[#0f766e]"
                   }`}
                 >
-                  <span>{mins} minutes away</span>
-                  {active && <Check className="h-5 w-5 text-[#0f766e]" />}
+                  <span>{mins} min</span>
+                  {active && <Check className="h-4 w-4 text-[#0f766e]" />}
                 </button>
               );
             })}
@@ -145,30 +265,35 @@ function AlertsPage() {
 
           {prefs.alertConfig && (
             <div className="mt-4 rounded-2xl border border-emerald-200 bg-emerald-50 p-4 text-sm font-bold text-emerald-900">
-              {t.alertSetPrefix} Bus {activeRoute.routeNo} is {selectedMinutes} min away.
-              {eta && eta.minutes <= selectedMinutes && (
-                <p className="mt-1 mb-0 text-base font-extrabold text-[#0f766e]">
-                  Bus {activeRoute.routeNo} is currently {eta.minutes} min away!
-                </p>
-              )}
+              {t.alertSetPrefix} {activeRoute.serviceType} {activeRoute.routeNo} is{" "}
+              {selectedMinutes} min from {selectedStop.name}.
+              <p className="mt-1 mb-0 text-xs font-semibold text-emerald-800">
+                {eta
+                  ? `Live GPS currently ~${eta.minutes} min away.`
+                  : nextScheduledMin !== null
+                    ? `Next scheduled departure in ~${nextScheduledMin} min (Every ${schedule.currentHeadwayMin} min).`
+                    : `Next service starts at ${activeRoute.firstBus} AM.`}
+              </p>
             </div>
           )}
 
-          <p className="mt-4 mb-0 text-xs text-slate-500">
-            Keep this tab open in your browser for reliable arrival alerts on mobile phones.
+          <p className="mt-3 mb-0 text-xs text-slate-500">
+            {notifStatus === "granted"
+              ? "Browser & Service Worker notifications enabled for arrival reminders."
+              : "Tap any reminder button above to allow browser arrival notifications."}
           </p>
         </section>
 
-        {/* Share & Accidental-Press-Proof Emergency 112 Card */}
+        {/* Share & Direct 112 Safety Card */}
         <section className="flex flex-col gap-4">
           <div className="rounded-3xl border border-slate-200 bg-white p-5 shadow-sm sm:p-6">
             <h2 className="m-0 text-lg font-extrabold text-slate-900">
               {t.shareMyBus}
             </h2>
-            <p className="mt-1 mb-4 text-sm text-slate-600">
-              Send your current bus and destination link to family or friends.
+            <p className="mt-1 mb-3 text-sm text-slate-600">
+              Share your selected {activeRoute.serviceType} {activeRoute.routeNo} route link on WhatsApp or SMS.
             </p>
-            <div className="mb-4 rounded-2xl bg-slate-50 p-3.5 text-sm font-medium text-slate-700">
+            <div className="mb-4 break-all rounded-2xl bg-slate-50 p-3.5 text-xs font-semibold text-slate-700">
               {shareMessage}
             </div>
             <button
@@ -177,64 +302,25 @@ function AlertsPage() {
               className="inline-flex min-h-[48px] w-full items-center justify-center gap-2 rounded-2xl bg-[#0f766e] px-4 text-sm font-bold text-white shadow-sm transition hover:bg-[#115e59] active:scale-[0.98]"
             >
               {shared ? <Check className="h-4 w-4" /> : <Share2 className="h-4 w-4" />}
-              {shared ? "Shared / Copied" : t.shareMyBus}
+              {shared ? "Shared / Link Copied" : t.shareMyBus}
             </button>
           </div>
 
-          {/* Emergency 112 (2-step safety confirmation so it cannot be pressed by accident) */}
           <div className="rounded-3xl border border-red-200 bg-red-50/60 p-5 sm:p-6">
             <div className="flex items-center gap-2.5 text-[#b91c1c]">
               <ShieldAlert className="h-6 w-6" />
-              <h2 className="m-0 text-lg font-extrabold">{t.emergencyCall}</h2>
+              <h2 className="m-0 text-lg font-extrabold">Emergency 112 Dialer</h2>
             </div>
             <p className="mt-1 mb-4 text-sm text-slate-700">
-              Two-step confirmation prevents accidental emergency calls while travelling.
+              Instant 1-tap dialer to India National Emergency Helpline (112) when you need urgent help.
             </p>
-
-            {!emergencyArmed ? (
-              <button
-                type="button"
-                onClick={() => setEmergencyArmed(true)}
-                className="inline-flex min-h-[48px] w-full items-center justify-center gap-2 rounded-2xl border-2 border-[#b91c1c] bg-white px-4 text-sm font-extrabold text-[#b91c1c] transition hover:bg-red-50 active:scale-[0.98]"
-              >
-                <PhoneCall className="h-4 w-4" />
-                {t.emergencyCall}
-              </button>
-            ) : countdown === null ? (
-              <div className="flex flex-col gap-2 sm:flex-row">
-                <button
-                  type="button"
-                  onClick={() => setCountdown(3)}
-                  className="inline-flex min-h-[48px] flex-1 items-center justify-center gap-2 rounded-2xl bg-[#b91c1c] px-4 text-sm font-extrabold text-white"
-                >
-                  <PhoneCall className="h-4 w-4" />
-                  Confirm Call 112
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setEmergencyArmed(false)}
-                  className="inline-flex min-h-[48px] items-center justify-center rounded-2xl border border-slate-300 bg-white px-4 text-sm font-bold text-slate-700"
-                >
-                  Cancel
-                </button>
-              </div>
-            ) : (
-              <div className="flex items-center justify-between gap-3 rounded-2xl bg-[#b91c1c] p-4 text-white">
-                <span className="text-sm font-extrabold">
-                  Calling 112 in {countdown}s...
-                </span>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setCountdown(null);
-                    setEmergencyArmed(false);
-                  }}
-                  className="min-h-[40px] rounded-xl bg-white px-4 text-xs font-extrabold text-[#b91c1c]"
-                >
-                  Cancel
-                </button>
-              </div>
-            )}
+            <a
+              href="tel:112"
+              className="inline-flex min-h-[48px] w-full items-center justify-center gap-2 rounded-2xl bg-[#b91c1c] px-4 text-sm font-extrabold text-white transition hover:bg-red-800"
+            >
+              <PhoneCall className="h-4 w-4" />
+              Call 112 Now
+            </a>
           </div>
         </section>
       </div>

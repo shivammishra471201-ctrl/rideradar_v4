@@ -1,7 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import { createFileRoute } from "@tanstack/react-router";
 import {
-  AlertTriangle,
   Clock,
   Compass,
   LocateFixed,
@@ -38,13 +37,14 @@ function SchoolsSegmentPage() {
   const [userCoords, setUserCoords] = useState<{ lat: number; lng: number } | null>(null);
   const [locError, setLocError] = useState(false);
   const [copied, setCopied] = useState(false);
-  const [nowMs, setNowMs] = useState(() => Date.now());
+  const [nowMs, setNowMs] = useState(0);
 
   useEffect(() => {
     setSelectedStopId(activeRoute.stops[0].id);
   }, [activeRoute]);
 
   useEffect(() => {
+    setNowMs(Date.now());
     const t = window.setInterval(() => setNowMs(Date.now()), 5000);
     return () => window.clearInterval(t);
   }, []);
@@ -61,8 +61,6 @@ function SchoolsSegmentPage() {
     Boolean(tracker.location) &&
     tracker.status === "LIVE" &&
     ageInfo.ageSec <= 90;
-  const isDelayed =
-    Boolean(activeRoute.liveUnitId) && Boolean(tracker.location) && !isFreshLive;
 
   const eta =
     isFreshLive && tracker.location
@@ -90,7 +88,7 @@ function SchoolsSegmentPage() {
 
   const handleNearMe = () => {
     setLocError(false);
-    if (!navigator.geolocation) {
+    if (typeof navigator === "undefined" || !navigator.geolocation) {
       setLocError(true);
       return;
     }
@@ -116,7 +114,7 @@ function SchoolsSegmentPage() {
 
   const handleShare = async () => {
     try {
-      await navigator.clipboard.writeText(`${window.location.origin}/schools`);
+      await navigator.clipboard?.writeText("https://www.trackourbus.com/schools");
       setCopied(true);
       window.setTimeout(() => setCopied(false), 2000);
     } catch {
@@ -140,20 +138,20 @@ function SchoolsSegmentPage() {
             </span>
             <div>
               <span className="text-xs font-extrabold uppercase tracking-wider text-indigo-700">
-                School Buses Segment
+                School Bus Segment
               </span>
               <h1 className="mt-0.5 mb-0 text-2xl font-extrabold tracking-tight text-slate-900">
-                Safe School Bus Live Tracking & Parent Pickup Alerts
+                School Pickup &amp; Drop Corridors
               </h1>
               <p className="mt-1 mb-0 text-sm text-slate-600">
-                Track morning pickup & afternoon drop routes separately for parents and school coordinators.
+                Separate morning pickup &amp; afternoon drop tracking for parents and school coordinators.
               </p>
             </div>
           </div>
 
           <button
             type="button"
-            onClick={handleShare}
+            onClick={() => void handleShare()}
             className="inline-flex min-h-[42px] items-center gap-1.5 rounded-2xl bg-indigo-700 px-4 text-xs font-bold text-white hover:bg-indigo-800"
           >
             <Share2 className="h-4 w-4" />
@@ -171,6 +169,7 @@ function SchoolsSegmentPage() {
           <div className="mt-2.5 grid grid-cols-1 gap-2 sm:grid-cols-3">
             {SCHOOL_ROUTES.map((r) => {
               const selected = r.id === activeRoute.id;
+              const routeLive = Boolean(r.liveUnitId) && isFreshLive;
               return (
                 <button
                   key={r.id}
@@ -194,12 +193,12 @@ function SchoolsSegmentPage() {
                       className={`text-[10px] font-bold ${
                         selected
                           ? "text-indigo-100"
-                          : r.liveUnitId
+                          : routeLive
                             ? "text-emerald-700"
                             : "text-slate-500"
                       }`}
                     >
-                      {r.liveUnitId ? "Live GPS" : "Schedule"}
+                      {routeLive ? "Live GPS" : "Schedule"}
                     </span>
                   </div>
                   <p className="mt-2 mb-0 text-xs font-extrabold">{r.name}</p>
@@ -248,7 +247,7 @@ function SchoolsSegmentPage() {
           {nearestPickup && userCoords && (
             <div className="mt-2.5 flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-blue-200 bg-blue-50 px-3 py-2 text-xs">
               <span className="font-bold text-blue-900">
-                Nearest pickup: {nearestPickup.stop.name} ({nearestPickup.km.toFixed(2)} km)
+                Nearest pickup: {nearestPickup.stop.name} ({Math.round(nearestPickup.km * 1000)} m)
               </span>
               <a
                 href={`https://www.google.com/maps/dir/?api=1&origin=${userCoords.lat},${userCoords.lng}&destination=${nearestPickup.stop.lat},${nearestPickup.stop.lng}&travelmode=walking`}
@@ -273,8 +272,8 @@ function SchoolsSegmentPage() {
       {/* Map + School Route Details */}
       <div className="grid grid-cols-1 items-start gap-5 lg:grid-cols-[minmax(0,1fr)_380px]">
         <TrackerMap
-          location={activeRoute.liveUnitId ? tracker.location : null}
-          status={activeRoute.liveUnitId ? tracker.status : "OFFLINE"}
+          location={isFreshLive ? tracker.location : null}
+          status={isFreshLive ? "LIVE" : "OFFLINE"}
           userLocation={userCoords}
           nearestStop={nearestPickup?.stop ?? null}
           showDefaultBrtsStops={false}
@@ -298,26 +297,15 @@ function SchoolsSegmentPage() {
             </div>
             <span
               className={`rounded-full px-2.5 py-1 text-xs font-bold ${
-                isFreshLive
-                  ? "bg-emerald-50 text-emerald-800"
-                  : isDelayed
-                    ? "bg-amber-50 text-[#b45309]"
-                    : "bg-slate-100 text-[#4b5563]"
+                isFreshLive ? "bg-emerald-50 text-emerald-800" : "bg-indigo-50 text-indigo-700"
               }`}
             >
-              {isFreshLive ? "Live" : isDelayed ? "Delayed" : "Schedule"}
+              {isFreshLive ? "Live GPS" : "Schedule"}
             </span>
           </div>
 
-          <div className="mt-4 rounded-2xl border border-slate-200 bg-slate-50 p-4">
-            {!activeRoute.liveUnitId ? (
-              <div className="flex items-start gap-2 text-slate-700">
-                <Clock className="mt-0.5 h-4 w-4 shrink-0 text-indigo-700" />
-                <p className="m-0 text-sm font-semibold">
-                  Route timetable only — {activeRoute.schedule}.
-                </p>
-              </div>
-            ) : isFreshLive && eta ? (
+          <div className="mt-4 rounded-2xl border border-indigo-200/70 bg-indigo-50/40 p-4">
+            {isFreshLive && eta ? (
               <>
                 <p className="m-0 text-3xl font-extrabold text-slate-900">
                   {eta.minutes} min
@@ -326,17 +314,13 @@ function SchoolsSegmentPage() {
                   Expected at {selectedStop.name} • Updated {ageInfo.label}
                 </p>
               </>
-            ) : isDelayed ? (
-              <div className="flex items-start gap-2 text-[#b45309]">
-                <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />
-                <p className="m-0 text-xs font-bold">
-                  Last seen {ageInfo.label} — arrival timing may be inaccurate.
+            ) : (
+              <div className="flex items-start gap-2 text-slate-700">
+                <Clock className="mt-0.5 h-4 w-4 shrink-0 text-indigo-700" />
+                <p className="m-0 text-sm font-bold">
+                  Scheduled Timing: {activeRoute.schedule}
                 </p>
               </div>
-            ) : (
-              <p className="m-0 text-sm font-bold text-slate-600">
-                Bus tracker offline — {activeRoute.schedule}.
-              </p>
             )}
           </div>
 
