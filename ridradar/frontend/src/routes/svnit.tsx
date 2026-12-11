@@ -279,8 +279,12 @@ function SvnitSegmentPage() {
       {/* Map + Shuttle Stops */}
       <div className="grid grid-cols-1 items-start gap-5 lg:grid-cols-[minmax(0,1fr)_380px]">
         <TrackerMap
-          location={isFreshLive ? tracker.location : null}
+          // Show the bus whenever this shuttle has a tracker: live (teal, animated) or
+          // last-known (grey) for up to 15 min after the GPS stops sending.
+          location={activeRoute.liveUnitId ? tracker.location : null}
           status={isFreshLive ? "LIVE" : "OFFLINE"}
+          busLabel={activeRoute.code}
+          lastSeenLabel={ageInfo.label}
           userLocation={userCoords}
           nearestStop={nearestCampusStop?.stop ?? null}
           showDefaultBrtsStops={false}

@@ -35,6 +35,18 @@ function parseLocation(row: Record<string, unknown>): TrackerLocation | null {
   };
 }
 
+// Phones with a wrong clock make fresh GPS look minutes old (or "in the future"),
+// which hid the bus pin. We measure that offset whenever a realtime update arrives
+// (it reaches us ~instantly after the device writes) and correct timestamps with it.
+let clockOffsetMs = 0;
+
+function correctedReceivedAt(loc: TrackerLocation): TrackerLocation {
+  if (clockOffsetMs === 0) return loc;
+  const ts = Date.parse(loc.receivedAt);
+  if (!Number.isFinite(ts)) return loc;
+  return { ...loc, receivedAt: new Date(ts + clockOffsetMs).toISOString() };
+}
+
 export function useSupabaseTracker(): TrackerState {
   const [state, setState] = useState<TrackerState>({
     location: null,
@@ -63,9 +75,10 @@ export function useSupabaseTracker(): TrackerState {
 
     let mounted = true;
     const applyRows = (rows: unknown[]) => {
-      const next =
+      const parsed =
         rows.map((row) => parseLocation(row as Record<string, unknown>)).find(Boolean) ??
         null;
+      const next = parsed ? correctedReceivedAt(parsed) : null;
       if (!mounted) return;
       const ageMs = next ? Date.now() - Date.parse(next.receivedAt) : Infinity;
       const expired = ageMs > TRACKER_EXPIRE_MAX_AGE_MS;
@@ -113,7 +126,15 @@ export function useSupabaseTracker(): TrackerState {
         { event: "*", schema: "public", table: "buses" },
         (payload) => {
           const next = parseLocation((payload.new ?? {}) as Record<string, unknown>);
-          if (mounted && next) applyRows([payload.new]);
+          if (mounted && next) {
+            const serverTs = Date.parse(next.receivedAt);
+            if (Number.isFinite(serverTs)) {
+              const offset = Date.now() - serverTs;
+              // Only correct real clock errors, not normal network delay
+              clockOffsetMs = Math.abs(offset) > 20_000 ? offset : 0;
+            }
+            applyRows([payload.new]);
+          }
         }
       )
       .subscribe();
