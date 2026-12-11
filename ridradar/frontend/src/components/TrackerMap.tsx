@@ -97,24 +97,41 @@ function lerpAngle(startDeg: number, endDeg: number, t: number): number {
   return (startDeg + delta * t + 360) % 360;
 }
 
-function buildBusMarkerHtml(heading: number, speed: number | null | undefined): string {
-  const moving = typeof speed === "number" && speed > 2;
+function escapeHtml(text: string): string {
+  return text.replace(/[&<>"']/g, (c) =>
+    c === "&" ? "&amp;" : c === "<" ? "&lt;" : c === ">" ? "&gt;" : c === '"' ? "&quot;" : "&#39;"
+  );
+}
+
+// Top-down bus marker (Rapido / Uber style): the bus body rotates with heading,
+// the label chip stays upright. Grey + no radar rings when the GPS is stale.
+function buildBusMarkerHtml(
+  heading: number,
+  speed: number | null | undefined,
+  live: boolean,
+  chipText: string
+): string {
+  const moving = live && typeof speed === "number" && speed > 2;
+  const body = live ? "#0f766e" : "#64748b";
+  const roof = live ? "#14b8a6" : "#94a3b8";
   return `
-    <div class="bus-marker-root ${moving ? "is-moving" : ""}">
+    <div class="bus-marker-root ${moving ? "is-moving" : ""} ${live ? "" : "is-stale"}">
       <span class="bus-radar-ring"></span>
       <span class="bus-radar-ring ring-2"></span>
       <div class="bus-heading-wrap" style="transform: rotate(${heading}deg);">
-        <span class="bus-heading-arrow"></span>
         <div class="bus-pill">
-          <svg width="42" height="42" viewBox="0 0 42 42" fill="none" xmlns="http://www.w3.org/2000/svg">
-            <circle cx="21" cy="21" r="19" fill="#0f766e" stroke="#ffffff" stroke-width="3"/>
-            <rect x="13.5" y="10" width="15" height="20" rx="4.5" fill="#ffffff"/>
-            <rect x="15.5" y="12.5" width="11" height="6.5" rx="1.5" fill="#0f766e"/>
-            <circle cx="16.8" cy="25.5" r="1.4" fill="#0f766e"/>
-            <circle cx="25.2" cy="25.5" r="1.4" fill="#0f766e"/>
+          <svg width="30" height="48" viewBox="0 0 30 48" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+            <rect x="2" y="2" width="26" height="44" rx="7" fill="${body}" stroke="#ffffff" stroke-width="2.5"/>
+            <rect x="6" y="5" width="18" height="8" rx="2.5" fill="#e0f2fe"/>
+            <rect x="6.5" y="16" width="17" height="22" rx="3" fill="${roof}"/>
+            <line x1="15" y1="17" x2="15" y2="37" stroke="${body}" stroke-width="1.2" opacity="0.55"/>
+            <rect x="7" y="40.5" width="16" height="3" rx="1.5" fill="#e2e8f0" opacity="0.85"/>
+            <circle cx="7.5" cy="4.6" r="1.3" fill="#fde68a"/>
+            <circle cx="22.5" cy="4.6" r="1.3" fill="#fde68a"/>
           </svg>
         </div>
       </div>
+      <span class="bus-chip">${escapeHtml(chipText)}</span>
     </div>
   `;
 }
@@ -146,6 +163,8 @@ export function TrackerMap({
   focusStop = null,
   highlightedRoute = null,
   showDefaultBrtsStops = true,
+  busLabel = "Bus",
+  lastSeenLabel = null,
 }: {
   location: TrackerLocation | null;
   status?: TrackerStatus;
@@ -154,6 +173,10 @@ export function TrackerMap({
   focusStop?: MapPoint | null;
   highlightedRoute?: HighlightedRoute | null;
   showDefaultBrtsStops?: boolean;
+  /** Short code shown on the bus chip, e.g. "SVNIT-1" */
+  busLabel?: string;
+  /** e.g. "4 min ago" — shown when the pin is a last-known (not live) position */
+  lastSeenLabel?: string | null;
 }) {
   const mapNode = useRef<HTMLDivElement>(null);
   const mapRef = useRef<import("leaflet").Map | null>(null);
@@ -175,8 +198,13 @@ export function TrackerMap({
   const [showExtraLayers, setShowExtraLayers] = useState(false);
   const [autoFollow, setAutoFollow] = useState(true);
 
-  // Only treat GPS telemetry as active live bus when location exists AND status === LIVE
+  // LIVE pin = fresh telemetry. A location that is not LIVE is still drawn, but as a
+  // grey "last seen" bus so riders know where it was instead of seeing an empty map.
   const hasActiveLivePin = Boolean(location) && status === "LIVE";
+  const hasBusPin = Boolean(location);
+  const chipText = hasActiveLivePin
+    ? busLabel
+    : `${busLabel} • last seen ${lastSeenLabel ?? "earlier"}`;
 
   useEffect(() => {
     autoFollowRef.current = autoFollow;
@@ -488,10 +516,10 @@ export function TrackerMap({
     });
   }, [mapStyle, mapReady]);
 
-  // Purge stale pin & animate ONLY when telemetry is actually fresh/live
+  // Draw the bus pin: animated when LIVE, static grey "last seen" when stale
   useEffect(() => {
     if (!mapReady || !mapRef.current) return;
-    if (!hasActiveLivePin || !location) {
+    if (!hasBusPin || !location) {
       if (markerRef.current) {
         markerRef.current.remove();
         markerRef.current = null;
@@ -511,14 +539,26 @@ export function TrackerMap({
       const speedText =
         location.speed != null ? `${Math.round(location.speed)} km/h` : "En route";
 
-      const popupHtml = `
+      const popupHtml = hasActiveLivePin
+        ? `
         <div style="font-family: 'Plus Jakarta Sans', sans-serif; min-width: 170px;">
           <div style="display:flex; align-items:center; justify-content:space-between; margin-bottom:4px;">
-            <strong style="font-size:13px; color:#0f172a;">Live Bus</strong>
+            <strong style="font-size:13px; color:#0f172a;">${escapeHtml(busLabel)}</strong>
             <span style="font-size:10px; font-weight:700; color:#047857; background:#d1fae5; padding:2px 7px; border-radius:99px;">LIVE</span>
           </div>
           <div style="font-size:12px; color:#475569;">
             Speed: <strong style="color:#0f172a;">${speedText}</strong>
+          </div>
+        </div>
+      `
+        : `
+        <div style="font-family: 'Plus Jakarta Sans', sans-serif; min-width: 170px;">
+          <div style="display:flex; align-items:center; justify-content:space-between; margin-bottom:4px;">
+            <strong style="font-size:13px; color:#0f172a;">${escapeHtml(busLabel)}</strong>
+            <span style="font-size:10px; font-weight:700; color:#475569; background:#e2e8f0; padding:2px 7px; border-radius:99px;">LAST SEEN</span>
+          </div>
+          <div style="font-size:12px; color:#475569;">
+            GPS signal lost • updated ${escapeHtml(lastSeenLabel ?? "earlier")}
           </div>
         </div>
       `;
@@ -531,7 +571,7 @@ export function TrackerMap({
       if (!markerRef.current) {
         const busIcon = leaflet.divIcon({
           className: "tracker-bus-marker",
-          html: buildBusMarkerHtml(initialHeading, location.speed),
+          html: buildBusMarkerHtml(initialHeading, location.speed, hasActiveLivePin, chipText),
           iconSize: [72, 72],
           iconAnchor: [36, 36],
         });
@@ -544,9 +584,11 @@ export function TrackerMap({
         currentPosRef.current = targetPoint;
         currentHeadingRef.current = initialHeading;
         lastPingMsRef.current = performance.now();
-        trailPointsRef.current = [targetPoint];
-        trailLineRef.current?.setLatLngs([targetPoint]);
-        map.setView(targetPoint, 15, { animate: true });
+        if (hasActiveLivePin) {
+          trailPointsRef.current = [targetPoint];
+          trailLineRef.current?.setLatLngs([targetPoint]);
+          map.setView(targetPoint, 15, { animate: true });
+        }
         return;
       }
 
@@ -554,8 +596,29 @@ export function TrackerMap({
 
       const rootEl = markerRef.current.getElement()?.querySelector(".bus-marker-root");
       if (rootEl) {
-        const moving = typeof location.speed === "number" && location.speed > 2;
+        const moving =
+          hasActiveLivePin && typeof location.speed === "number" && location.speed > 2;
         rootEl.classList.toggle("is-moving", moving);
+        rootEl.classList.toggle("is-stale", !hasActiveLivePin);
+        const chipEl = rootEl.querySelector(".bus-chip");
+        if (chipEl) chipEl.textContent = chipText;
+        const bodyEl = rootEl.querySelector("svg rect");
+        bodyEl?.setAttribute("fill", hasActiveLivePin ? "#0f766e" : "#64748b");
+        const roofEl = rootEl.querySelectorAll("svg rect")[2];
+        roofEl?.setAttribute("fill", hasActiveLivePin ? "#14b8a6" : "#94a3b8");
+      }
+
+      // Stale position: just place the grey bus, no animation / trail
+      if (!hasActiveLivePin) {
+        if (animFrameRef.current !== null) {
+          window.cancelAnimationFrame(animFrameRef.current);
+          animFrameRef.current = null;
+        }
+        markerRef.current.setLatLng(targetPoint);
+        currentPosRef.current = targetPoint;
+        trailPointsRef.current = [];
+        trailLineRef.current?.setLatLngs([]);
+        return;
       }
 
       const startPos = currentPosRef.current ?? targetPoint;
@@ -635,7 +698,7 @@ export function TrackerMap({
 
       animFrameRef.current = window.requestAnimationFrame(step);
     });
-  }, [hasActiveLivePin, location, mapReady]);
+  }, [hasActiveLivePin, hasBusPin, location, mapReady, chipText, busLabel, lastSeenLabel]);
 
   const speedVal = hasActiveLivePin && location?.speed != null ? Math.round(location.speed) : null;
   const isMoving = speedVal !== null && speedVal > 2;
@@ -672,7 +735,13 @@ export function TrackerMap({
           </span>
           <div className="leading-tight">
             <div className="flex items-center gap-1.5 text-xs font-bold text-slate-900">
-              <span>{hasActiveLivePin ? "Live Bus GPS" : "Route & Station Map"}</span>
+              <span>
+                {hasActiveLivePin
+                  ? "Live Bus GPS"
+                  : hasBusPin
+                    ? "Last known bus position"
+                    : "Route & Station Map"}
+              </span>
               {hasActiveLivePin && (
                 <span className="inline-flex items-center gap-1 rounded-full bg-emerald-100 px-1.5 py-0.5 text-[10px] font-bold text-emerald-800">
                   LIVE
@@ -684,7 +753,9 @@ export function TrackerMap({
                 ? speedVal !== null
                   ? `${speedVal} km/h • ${isMoving ? "Moving" : "Stopped at station"}`
                   : "Live telemetry active"
-                : highlightedRoute?.serviceType === "City"
+                : hasBusPin
+                  ? `GPS signal lost • updated ${lastSeenLabel ?? "earlier"}`
+                  : highlightedRoute?.serviceType === "City"
                   ? "Blue dots: Curbside stops • Orange: Interchanges"
                   : "Teal: BRTS median bays • Orange: Interchanges"}
             </p>
@@ -810,7 +881,7 @@ export function TrackerMap({
           </button>
         )}
 
-        {hasActiveLivePin && (
+        {hasBusPin && (
           <button
             type="button"
             onClick={() => {
