@@ -97,26 +97,58 @@ function lerpAngle(startDeg: number, endDeg: number, t: number): number {
   return (startDeg + delta * t + 360) % 360;
 }
 
-function buildBusMarkerHtml(heading: number, speed: number | null | undefined): string {
-  const moving = typeof speed === "number" && speed > 2;
+function buildBusMarkerHtml(
+  heading: number,
+  speed: number | null | undefined,
+  isOffline = false
+): string {
+  const moving = !isOffline && typeof speed === "number" && speed > 2;
+  const fill = isOffline ? "#64748b" : "#0f766e";
+  const ringStyle = isOffline ? 'style="display:none;"' : "";
+  const rootStyle = isOffline ? 'style="opacity:0.65;filter:grayscale(0.85);"' : "";
   return `
-    <div class="bus-marker-root ${moving ? "is-moving" : ""}">
-      <span class="bus-radar-ring"></span>
-      <span class="bus-radar-ring ring-2"></span>
+    <div class="bus-marker-root ${moving ? "is-moving" : ""}" ${rootStyle}>
+      <span class="bus-radar-ring" ${ringStyle}></span>
+      <span class="bus-radar-ring ring-2" ${ringStyle}></span>
       <div class="bus-heading-wrap" style="transform: rotate(${heading}deg);">
         <span class="bus-heading-arrow"></span>
         <div class="bus-pill">
           <svg width="42" height="42" viewBox="0 0 42 42" fill="none" xmlns="http://www.w3.org/2000/svg">
-            <circle cx="21" cy="21" r="19" fill="#0f766e" stroke="#ffffff" stroke-width="3"/>
+            <circle cx="21" cy="21" r="19" fill="${fill}" stroke="#ffffff" stroke-width="3"/>
             <rect x="13.5" y="10" width="15" height="20" rx="4.5" fill="#ffffff"/>
-            <rect x="15.5" y="12.5" width="11" height="6.5" rx="1.5" fill="#0f766e"/>
-            <circle cx="16.8" cy="25.5" r="1.4" fill="#0f766e"/>
-            <circle cx="25.2" cy="25.5" r="1.4" fill="#0f766e"/>
+            <rect x="15.5" y="12.5" width="11" height="6.5" rx="1.5" fill="${fill}"/>
+            <circle cx="16.8" cy="25.5" r="1.4" fill="${fill}"/>
+            <circle cx="25.2" cy="25.5" r="1.4" fill="${fill}"/>
           </svg>
         </div>
       </div>
     </div>
   `;
+}
+
+function formatPopupIstTime(iso: string): string {
+  const ms = Date.parse(iso);
+  if (Number.isNaN(ms)) return "Unknown time";
+  const istFmt = new Intl.DateTimeFormat("en-CA", {
+    timeZone: "Asia/Kolkata",
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+  });
+  const isToday = istFmt.format(new Date(ms)) === istFmt.format(new Date());
+  const timeStr = new Intl.DateTimeFormat("en-IN", {
+    timeZone: "Asia/Kolkata",
+    hour: "numeric",
+    minute: "2-digit",
+    hour12: true,
+  }).format(new Date(ms));
+  if (isToday) return `today at ${timeStr} IST`;
+  const dateStr = new Intl.DateTimeFormat("en-IN", {
+    timeZone: "Asia/Kolkata",
+    day: "numeric",
+    month: "short",
+  }).format(new Date(ms));
+  return `${dateStr} at ${timeStr} IST`;
 }
 
 function easeInOutQuad(t: number): number {
@@ -125,6 +157,7 @@ function easeInOutQuad(t: number): number {
 
 export type MapPoint = {
   id?: string;
+  order?: number;
   name: string;
   lat: number;
   lng: number;
@@ -133,8 +166,10 @@ export type MapPoint = {
 
 export type HighlightedRoute = {
   label: string;
+  busName?: string;
   serviceType?: "BRT" | "City";
   color?: string;
+  numbered?: boolean;
   stops: MapPoint[];
 };
 
@@ -146,6 +181,10 @@ export function TrackerMap({
   focusStop = null,
   highlightedRoute = null,
   showDefaultBrtsStops = true,
+  showOfflineMarker = false,
+  lastSeenRelative,
+  lastSeenExact,
+  locationUnavailableMessage,
 }: {
   location: TrackerLocation | null;
   status?: TrackerStatus;
@@ -154,6 +193,10 @@ export function TrackerMap({
   focusStop?: MapPoint | null;
   highlightedRoute?: HighlightedRoute | null;
   showDefaultBrtsStops?: boolean;
+  showOfflineMarker?: boolean;
+  lastSeenRelative?: string;
+  lastSeenExact?: string;
+  locationUnavailableMessage?: string;
 }) {
   const mapNode = useRef<HTMLDivElement>(null);
   const mapRef = useRef<import("leaflet").Map | null>(null);
@@ -175,8 +218,10 @@ export function TrackerMap({
   const [showExtraLayers, setShowExtraLayers] = useState(false);
   const [autoFollow, setAutoFollow] = useState(true);
 
-  // Only treat GPS telemetry as active live bus when location exists AND status === LIVE
+  // Show marker when LIVE, or at last known position (greyed out) when showOfflineMarker is enabled
   const hasActiveLivePin = Boolean(location) && status === "LIVE";
+  const shouldShowBusMarker = Boolean(location) && (status === "LIVE" || showOfflineMarker);
+  const isOfflineMarker = Boolean(location) && status !== "LIVE" && showOfflineMarker;
 
   useEffect(() => {
     autoFollowRef.current = autoFollow;
@@ -343,19 +388,34 @@ export function TrackerMap({
       highlightedRoute.stops.forEach((stop, idx) => {
         const isFirst = idx === 0;
         const isLast = idx === highlightedRoute.stops.length - 1;
-        leaflet
-          .circleMarker([stop.lat, stop.lng], {
-            radius: isFirst || isLast ? 8 : 5.5,
-            color: "#ffffff",
-            weight: 2.5,
-            fillColor: isFirst ? "#059669" : isLast ? "#dc2626" : routeColor,
-            fillOpacity: 1,
-          })
-          .bindTooltip(
-            `${idx + 1}. ${stop.name}${isFirst ? " (Start)" : isLast ? " (End)" : ""}`,
-            { direction: "top", offset: [0, -8] }
-          )
-          .addTo(layer);
+        const stopNum = stop.order ?? idx + 1;
+
+        if (highlightedRoute.numbered) {
+          const pinIcon = leaflet.divIcon({
+            className: "numbered-stop-pin",
+            html: `<div style="width:24px;height:24px;border-radius:9999px;background:${routeColor};color:#fff;font-weight:800;font-size:11px;display:grid;place-items:center;border:2px solid #fff;box-shadow:0 2px 6px rgba(15,23,42,0.35);">${stopNum}</div>`,
+            iconSize: [24, 24],
+            iconAnchor: [12, 12],
+          });
+          leaflet
+            .marker([stop.lat, stop.lng], { icon: pinIcon })
+            .bindTooltip(`${stopNum}. ${stop.name}`, { direction: "top", offset: [0, -10] })
+            .addTo(layer);
+        } else {
+          leaflet
+            .circleMarker([stop.lat, stop.lng], {
+              radius: isFirst || isLast ? 8 : 5.5,
+              color: "#ffffff",
+              weight: 2.5,
+              fillColor: isFirst ? "#059669" : isLast ? "#dc2626" : routeColor,
+              fillOpacity: 1,
+            })
+            .bindTooltip(
+              `${stopNum}. ${stop.name}${isFirst ? " (Start)" : isLast ? " (End)" : ""}`,
+              { direction: "top", offset: [0, -8] }
+            )
+            .addTo(layer);
+        }
       });
 
       if (!hasActiveLivePin && latlngs.length >= 2) {
@@ -488,10 +548,10 @@ export function TrackerMap({
     });
   }, [mapStyle, mapReady]);
 
-  // Purge stale pin & animate ONLY when telemetry is actually fresh/live
+  // Render live bus marker OR faded greyed-out last known position when offline
   useEffect(() => {
     if (!mapReady || !mapRef.current) return;
-    if (!hasActiveLivePin || !location) {
+    if (!shouldShowBusMarker || !location) {
       if (markerRef.current) {
         markerRef.current.remove();
         markerRef.current = null;
@@ -509,17 +569,39 @@ export function TrackerMap({
       if (!map) return;
 
       const speedText =
-        location.speed != null ? `${Math.round(location.speed)} km/h` : "En route";
+        location.speed != null ? `${Math.round(location.speed)} km/h` : "Stationary";
+      const busDisplayName = highlightedRoute?.busName ?? "Shuttle Bus";
+      const exactTimeLabel = lastSeenExact ?? `Last seen ${formatPopupIstTime(location.receivedAt)}`;
+      const relativeLabel = lastSeenRelative ?? "Offline";
 
-      const popupHtml = `
-        <div style="font-family: 'Plus Jakarta Sans', sans-serif; min-width: 170px;">
-          <div style="display:flex; align-items:center; justify-content:space-between; margin-bottom:4px;">
-            <strong style="font-size:13px; color:#0f172a;">Live Bus</strong>
-            <span style="font-size:10px; font-weight:700; color:#047857; background:#d1fae5; padding:2px 7px; border-radius:99px;">LIVE</span>
+      const popupHtml = isOfflineMarker
+        ? `
+        <div style="font-family: 'Inter', sans-serif; min-width: 195px;">
+          <div style="display:flex; align-items:center; justify-content:space-between; gap:8px; margin-bottom:4px;">
+            <strong style="font-size:13px; color:#0f172a;">${busDisplayName}</strong>
+            <span style="display:inline-flex; align-items:center; gap:5px; font-size:10px; font-weight:700; color:#475569; background:#f1f5f9; padding:2px 8px; border-radius:99px;">
+              <span style="width:7px;height:7px;border-radius:9999px;background:#94a3b8;display:inline-block;"></span>
+              Stale
+            </span>
+          </div>
+          <div style="font-size:12px; color:#475569;">Speed: <strong style="color:#0f172a;">${speedText}</strong></div>
+          <div style="font-size:12px; font-weight:700; color:#334155; margin-top:2px;">${relativeLabel}</div>
+          <div style="font-size:11px; color:#64748b; margin-top:2px;">${exactTimeLabel}</div>
+        </div>
+      `
+        : `
+        <div style="font-family: 'Inter', sans-serif; min-width: 185px;">
+          <div style="display:flex; align-items:center; justify-content:space-between; gap:8px; margin-bottom:4px;">
+            <strong style="font-size:13px; color:#0f172a;">${busDisplayName}</strong>
+            <span style="display:inline-flex; align-items:center; gap:5px; font-size:10px; font-weight:700; color:#047857; background:#d1fae5; padding:2px 8px; border-radius:99px;">
+              <span style="width:7px;height:7px;border-radius:9999px;background:#059669;display:inline-block;"></span>
+              Live
+            </span>
           </div>
           <div style="font-size:12px; color:#475569;">
             Speed: <strong style="color:#0f172a;">${speedText}</strong>
           </div>
+          <div style="font-size:11px; color:#64748b; margin-top:2px;">Updated ${formatPopupIstTime(location.receivedAt)}</div>
         </div>
       `;
 
@@ -528,34 +610,43 @@ export function TrackerMap({
           ? location.heading
           : 0;
 
-      if (!markerRef.current) {
-        const busIcon = leaflet.divIcon({
-          className: "tracker-bus-marker",
-          html: buildBusMarkerHtml(initialHeading, location.speed),
-          iconSize: [72, 72],
-          iconAnchor: [36, 36],
-        });
+      const desiredIcon = leaflet.divIcon({
+        className: "tracker-bus-marker",
+        html: buildBusMarkerHtml(initialHeading, location.speed, isOfflineMarker),
+        iconSize: [72, 72],
+        iconAnchor: [36, 36],
+      });
 
+      if (!markerRef.current) {
         markerRef.current = leaflet
-          .marker(targetPoint, { icon: busIcon })
+          .marker(targetPoint, { icon: desiredIcon })
           .addTo(map)
-          .bindPopup(popupHtml);
+          .bindPopup(popupHtml)
+          .bindTooltip(isOfflineMarker ? `${relativeLabel} • ${exactTimeLabel}` : "Live Bus", {
+            direction: "top",
+            offset: [0, -18],
+          });
 
         currentPosRef.current = targetPoint;
         currentHeadingRef.current = initialHeading;
         lastPingMsRef.current = performance.now();
-        trailPointsRef.current = [targetPoint];
-        trailLineRef.current?.setLatLngs([targetPoint]);
+        trailPointsRef.current = isOfflineMarker ? [] : [targetPoint];
+        trailLineRef.current?.setLatLngs(isOfflineMarker ? [] : [targetPoint]);
         map.setView(targetPoint, 15, { animate: true });
         return;
       }
 
+      markerRef.current.setIcon(desiredIcon);
       markerRef.current.setPopupContent(popupHtml);
+      markerRef.current.setTooltipContent(
+        isOfflineMarker ? `${relativeLabel} • ${exactTimeLabel}` : "Live Bus"
+      );
 
-      const rootEl = markerRef.current.getElement()?.querySelector(".bus-marker-root");
-      if (rootEl) {
-        const moving = typeof location.speed === "number" && location.speed > 2;
-        rootEl.classList.toggle("is-moving", moving);
+      if (isOfflineMarker) {
+        markerRef.current.setLatLng(targetPoint);
+        currentPosRef.current = targetPoint;
+        trailLineRef.current?.setLatLngs([]);
+        return;
       }
 
       const startPos = currentPosRef.current ?? targetPoint;
@@ -635,7 +726,7 @@ export function TrackerMap({
 
       animFrameRef.current = window.requestAnimationFrame(step);
     });
-  }, [hasActiveLivePin, location, mapReady]);
+  }, [shouldShowBusMarker, isOfflineMarker, lastSeenRelative, lastSeenExact, location, mapReady, highlightedRoute?.busName]);
 
   const speedVal = hasActiveLivePin && location?.speed != null ? Math.round(location.speed) : null;
   const isMoving = speedVal !== null && speedVal > 2;
@@ -660,22 +751,44 @@ export function TrackerMap({
         style={{ position: "absolute", inset: 0, width: "100%", height: "100%" }}
       />
 
-      {/* Top Floating HUD — Truthful status: NEVER claims Live Bus when offline/scheduled */}
+      {/* Top Floating HUD */}
       <div className="pointer-events-none absolute inset-x-3 top-3 z-[500] flex flex-wrap items-start justify-between gap-2 sm:inset-x-4 sm:top-4">
-        <div className="pointer-events-auto flex items-center gap-2.5 rounded-2xl border border-white/60 bg-white/92 px-3.5 py-2 shadow-lg shadow-slate-900/10 backdrop-blur-md">
+        <div
+          title={isOfflineMarker && lastSeenExact ? lastSeenExact : undefined}
+          className="pointer-events-auto flex items-center gap-2.5 rounded-2xl border border-white/60 bg-white/92 px-3.5 py-2 shadow-lg shadow-slate-900/10 backdrop-blur-md"
+        >
           <span
             className={`grid h-8 w-8 place-items-center rounded-xl ${
-              hasActiveLivePin ? "bg-emerald-600 text-white" : "bg-[#0f766e] text-white"
+              hasActiveLivePin
+                ? "bg-emerald-600 text-white"
+                : isOfflineMarker
+                  ? "bg-slate-500 text-white"
+                  : "bg-[#0f766e] text-white"
             }`}
           >
             <Navigation2 className={`h-4 w-4 ${isMoving ? "animate-pulse" : ""}`} />
           </span>
           <div className="leading-tight">
             <div className="flex items-center gap-1.5 text-xs font-bold text-slate-900">
-              <span>{hasActiveLivePin ? "Live Bus GPS" : "Route & Station Map"}</span>
+              <span>
+                {hasActiveLivePin
+                  ? "Live Bus GPS"
+                  : isOfflineMarker
+                    ? "Bus Offline (Last Position)"
+                    : locationUnavailableMessage
+                      ? "Location unavailable"
+                      : "Route & Station Map"}
+              </span>
               {hasActiveLivePin && (
                 <span className="inline-flex items-center gap-1 rounded-full bg-emerald-100 px-1.5 py-0.5 text-[10px] font-bold text-emerald-800">
-                  LIVE
+                  <span className="h-1.5 w-1.5 rounded-full bg-emerald-600" />
+                  Live
+                </span>
+              )}
+              {isOfflineMarker && (
+                <span className="inline-flex items-center gap-1 rounded-full bg-slate-200 px-1.5 py-0.5 text-[10px] font-bold text-slate-700">
+                  <span className="h-1.5 w-1.5 rounded-full bg-slate-500" />
+                  Offline
                 </span>
               )}
             </div>
@@ -684,9 +797,13 @@ export function TrackerMap({
                 ? speedVal !== null
                   ? `${speedVal} km/h • ${isMoving ? "Moving" : "Stopped at station"}`
                   : "Live telemetry active"
-                : highlightedRoute?.serviceType === "City"
-                  ? "Blue dots: Curbside stops • Orange: Interchanges"
-                  : "Teal: BRTS median bays • Orange: Interchanges"}
+                : isOfflineMarker
+                  ? `${lastSeenRelative ?? "Offline"}${lastSeenExact ? ` • ${lastSeenExact}` : ""}`
+                  : locationUnavailableMessage
+                    ? locationUnavailableMessage
+                    : highlightedRoute?.serviceType === "City"
+                      ? "Blue dots: Curbside stops • Orange: Interchanges"
+                      : "Teal: BRTS median bays • Orange: Interchanges"}
             </p>
           </div>
         </div>
@@ -810,7 +927,7 @@ export function TrackerMap({
           </button>
         )}
 
-        {hasActiveLivePin && (
+        {shouldShowBusMarker && (
           <button
             type="button"
             onClick={() => {
@@ -827,7 +944,7 @@ export function TrackerMap({
             className="pointer-events-auto inline-flex min-h-[46px] items-center gap-2 rounded-2xl border border-white/70 bg-white/96 px-4 text-xs font-extrabold text-slate-900 shadow-lg backdrop-blur-md transition hover:border-[#0f766e] hover:text-[#0f766e] active:scale-95"
           >
             <LocateFixed className="h-4 w-4 text-[#0f766e]" />
-            Recenter bus
+            {isOfflineMarker ? "Center last position" : "Recenter bus"}
           </button>
         )}
       </div>

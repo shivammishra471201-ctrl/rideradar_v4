@@ -3,11 +3,12 @@ import { Link, useRouterState } from "@tanstack/react-router";
 import {
   Bell,
   BusFront,
+  Compass,
   GraduationCap,
   HelpCircle,
+  LayoutGrid,
   MapPin,
   Moon,
-  Navigation,
   Phone,
   School,
   Sun,
@@ -24,12 +25,14 @@ export function AppShell({
   trackerLocation,
   lang: controlledLang,
   onLangChange,
+  fullBleed = false,
 }: {
   children: ReactNode;
   trackerStatus?: TrackerStatus;
   trackerLocation?: TrackerLocation | null;
   lang?: Lang;
   onLangChange?: (lang: Lang) => void;
+  fullBleed?: boolean;
 }) {
   const pathname = useRouterState({ select: (state) => state.location.pathname });
   const prefs = useRiderPrefs();
@@ -58,7 +61,7 @@ export function AppShell({
     window.dispatchEvent(new CustomEvent("rideradar-prefs-change"));
   };
 
-  // Single truthful status: Live only <= 90s; otherwise cleanly shows Scheduled / Delayed
+  // Truthful status derived strictly from 90s telemetry freshness
   const ageInfo = formatDataAge(trackerLocation?.receivedAt, nowMs);
   const isFreshLive =
     Boolean(trackerLocation) && trackerStatus === "LIVE" && ageInfo.ageSec <= 90;
@@ -68,8 +71,8 @@ export function AppShell({
   const statusPill = isFreshLive
     ? {
         label: `${t.statusLive} • ${ageInfo.label}`,
-        cls: "border-emerald-200 bg-emerald-50 text-emerald-800",
-        dotCls: "bg-emerald-600",
+        cls: "border-[#20C997]/40 bg-[#20C997]/15 text-[#065f46]",
+        dotCls: "bg-[#20C997]",
       }
     : isRecentDelay
       ? {
@@ -79,40 +82,46 @@ export function AppShell({
         }
       : {
           label: t.statusScheduled,
-          cls: "border-teal-200 bg-teal-50 text-[#0f766e]",
-          dotCls: "bg-[#0f766e]",
+          cls: "border-[#1677E8]/25 bg-[#1677E8]/10 text-[#07182D]",
+          dotCls: "bg-[#1677E8]",
         };
 
+  // Unified bottom/desktop navigation (5 sleek items matching RideRadar architecture)
   const links = [
-    { to: "/tracking" as const, matchPaths: ["/", "/tracking"], label: t.navHome, icon: Navigation },
-    { to: "/routes" as const, matchPaths: ["/routes", "/transport"], label: t.navRoutes, icon: BusFront },
+    { to: "/" as const, matchPaths: ["/"], label: "Networks", icon: LayoutGrid },
+    { to: "/tracking" as const, matchPaths: ["/tracking"], label: "Live Map", icon: Compass },
+    { to: "/routes" as const, matchPaths: ["/routes"], label: t.navRoutes, icon: BusFront },
+    { to: "/transport" as const, matchPaths: ["/transport"], label: "Stops", icon: MapPin },
     { to: "/alerts" as const, matchPaths: ["/alerts"], label: t.navAlerts, icon: Bell },
-    { to: "/account" as const, matchPaths: ["/account", "/operator"], label: t.navMore, icon: HelpCircle },
+    { to: "/account" as const, matchPaths: ["/account", "/operator"], label: "More", icon: HelpCircle },
   ];
+
+  const mobileLinks = links.slice(0, 5); // Clean 5-tab bar on mobile (Networks, Live Map, Routes, Stops, Alerts)
 
   const isSvnit = pathname === "/svnit";
   const isSchools = pathname === "/schools";
+  const isBrts = !isSvnit && !isSchools && pathname !== "/";
 
   return (
     <div className="min-h-screen flex flex-col text-base">
       <header className="sticky top-0 z-[900] border-b border-slate-200/80 bg-white/95 backdrop-blur-xl">
-        <div className="mx-auto flex h-16 max-w-[1280px] items-center justify-between gap-3 px-4 sm:px-6">
-          <Link to="/tracking" className="group flex items-center gap-2.5">
-            <span className="grid h-10 w-10 place-items-center rounded-xl bg-[#0f766e] text-white shadow-sm">
+        <div className="mx-auto flex h-16 max-w-[1440px] items-center justify-between gap-3 px-4 sm:px-6">
+          <Link to="/" className="group flex items-center gap-2.5">
+            <span className="grid h-10 w-10 place-items-center rounded-xl bg-[#07182D] text-[#20C997] shadow-sm transition group-hover:bg-[#1677E8] group-hover:text-white">
               <BrandBusRadarIcon className="h-6 w-6" />
             </span>
             <div className="leading-tight">
-              <span className="block text-[17px] font-extrabold tracking-tight text-slate-900">
-                TrackOurBus
+              <span className="font-display block text-[17px] font-extrabold tracking-tight text-[#07182D]">
+                RideRadar
               </span>
-              <span className="block text-[11px] font-semibold text-[#0f766e]">
-                Surat BRTS &amp; City Bus
+              <span className="block text-[11px] font-semibold text-[#1677E8]">
+                Every Journey, Predictable
               </span>
             </div>
           </Link>
 
           <nav
-            className="hidden md:flex items-center gap-1 rounded-2xl bg-slate-100 p-1 border border-slate-200/70"
+            className="hidden lg:flex items-center gap-1 rounded-2xl bg-[#F5F7FA] p-1 border border-slate-200/80"
             aria-label="Primary navigation"
           >
             {links.map(({ to, matchPaths, label, icon: Icon }) => {
@@ -121,13 +130,13 @@ export function AppShell({
                 <Link
                   key={to}
                   to={to}
-                  className={`flex min-h-[40px] items-center gap-2 rounded-xl px-4 py-1.5 text-sm font-bold transition-all ${
+                  className={`flex min-h-[38px] items-center gap-1.5 rounded-xl px-3.5 py-1.5 text-xs font-bold transition-all ${
                     isActive
-                      ? "bg-white text-[#0f766e] shadow-xs ring-1 ring-slate-200"
-                      : "text-slate-600 hover:text-slate-900 hover:bg-white/70"
+                      ? "bg-[#07182D] text-white shadow-xs"
+                      : "text-slate-600 hover:text-[#07182D] hover:bg-white"
                   }`}
                 >
-                  <Icon className="h-4 w-4" />
+                  <Icon className="h-3.5 w-3.5" />
                   <span>{label}</span>
                 </Link>
               );
@@ -137,7 +146,7 @@ export function AppShell({
           <div className="flex items-center gap-2">
             {/* Consistent Language Switcher across all pages */}
             <div
-              className="inline-flex items-center rounded-xl border border-slate-200 bg-slate-50 p-0.5"
+              className="inline-flex items-center rounded-xl border border-slate-200 bg-[#F5F7FA] p-0.5"
               role="group"
               aria-label="Language"
             >
@@ -153,10 +162,10 @@ export function AppShell({
                   type="button"
                   title={item.title}
                   onClick={() => handleLang(item.id)}
-                  className={`min-h-[34px] rounded-lg px-2 text-xs font-bold transition ${
+                  className={`min-h-[32px] rounded-lg px-2 text-xs font-bold transition ${
                     lang === item.id
-                      ? "bg-[#0f766e] text-white"
-                      : "text-slate-600 hover:text-slate-900"
+                      ? "bg-[#1677E8] text-white"
+                      : "text-slate-600 hover:text-[#07182D]"
                   }`}
                 >
                   {item.label}
@@ -164,20 +173,27 @@ export function AppShell({
               ))}
             </div>
 
-            {/* Site-wide Dark Mode toggle */}
             <button
               type="button"
               onClick={() => prefs.setDarkMode(!prefs.darkMode)}
               aria-label={prefs.darkMode ? "Switch to light mode" : "Switch to dark mode"}
               title={prefs.darkMode ? "Light mode" : "Dark mode"}
-              className="grid h-9 w-9 place-items-center rounded-xl border border-slate-200 bg-slate-50 text-slate-700 transition hover:border-[#0f766e] hover:text-[#0f766e]"
+              className="grid h-9 w-9 place-items-center rounded-xl border border-slate-200 bg-[#F5F7FA] text-[#07182D] transition hover:border-[#1677E8] hover:text-[#1677E8]"
             >
               {prefs.darkMode ? <Sun className="h-4 w-4" /> : <Moon className="h-4 w-4" />}
             </button>
 
+            <Link
+              to="/account"
+              aria-label="Settings, Fares & More"
+              className="lg:hidden grid h-9 w-9 place-items-center rounded-xl border border-slate-200 bg-[#F5F7FA] text-[#07182D] hover:border-[#1677E8]"
+            >
+              <HelpCircle className="h-4 w-4" />
+            </Link>
+
             {trackerStatus !== undefined && (
               <div
-                className={`hidden lg:inline-flex items-center gap-2 rounded-full border px-3 py-1.5 text-xs font-bold ${statusPill.cls}`}
+                className={`hidden xl:inline-flex items-center gap-2 rounded-full border px-3 py-1.5 text-xs font-bold ${statusPill.cls}`}
               >
                 <span className={`h-2 w-2 rounded-full ${statusPill.dotCls}`} />
                 <span>{statusPill.label}</span>
@@ -186,77 +202,77 @@ export function AppShell({
           </div>
         </div>
 
-        {/* Clean, quiet secondary bar for City Services & Campus/School Shuttles */}
-        <div className="border-t border-slate-100 bg-slate-50/80">
-          <div className="mx-auto flex max-w-[1280px] items-center justify-between gap-3 overflow-x-auto px-4 py-1.5 sm:px-6">
-            <div className="flex items-center gap-1.5">
-              <Link
-                to="/tracking"
-                className={`inline-flex shrink-0 items-center gap-1.5 rounded-lg px-2.5 py-1 text-xs font-bold transition ${
-                  !isSvnit && !isSchools
-                    ? "bg-[#0f766e] text-white"
-                    : "text-slate-600 hover:bg-white hover:text-[#0f766e]"
-                }`}
-              >
-                <BusFront className="h-3.5 w-3.5" />
-                <span>Surat Network (85 routes)</span>
-              </Link>
-              <Link
-                to="/transport"
-                className={`inline-flex shrink-0 items-center gap-1 rounded-lg px-2.5 py-1 text-xs font-semibold transition ${
-                  pathname === "/transport"
-                    ? "bg-teal-100 text-[#0f766e]"
-                    : "text-slate-600 hover:bg-white hover:text-[#0f766e]"
-                }`}
-              >
-                <MapPin className="h-3.5 w-3.5" />
-                <span>Stations &amp; Stops</span>
-              </Link>
-            </div>
-
+        {/* Clean 3-Experience Network Bar */}
+        <div className="border-t border-slate-100 bg-[#F5F7FA]/90">
+          <div className="mx-auto flex max-w-[1440px] items-center justify-between gap-3 overflow-x-auto px-4 py-1.5 sm:px-6">
             <div className="flex items-center gap-1.5 text-xs">
-              <span className="hidden sm:inline text-[11px] font-semibold text-slate-400">
-                Shuttles:
+              <span className="hidden sm:inline text-[11px] font-bold uppercase tracking-wider text-slate-400 mr-1">
+                Experience:
               </span>
               <Link
                 to="/svnit"
-                className={`inline-flex shrink-0 items-center gap-1 rounded-lg px-2.5 py-1 text-xs font-semibold transition ${
+                className={`inline-flex shrink-0 items-center gap-1.5 rounded-lg px-2.5 py-1 font-bold transition ${
                   isSvnit
-                    ? "bg-[#0f766e] text-white"
-                    : "text-slate-600 hover:bg-white hover:text-[#0f766e]"
+                    ? "bg-[var(--seg-svnit)] text-white"
+                    : "text-slate-600 hover:bg-white hover:text-[var(--seg-svnit)]"
                 }`}
               >
                 <GraduationCap className="h-3.5 w-3.5" />
-                <span>SVNIT</span>
+                <span>SVNIT Campus</span>
+              </Link>
+              <Link
+                to="/tracking"
+                className={`inline-flex shrink-0 items-center gap-1.5 rounded-lg px-2.5 py-1 font-bold transition ${
+                  isBrts
+                    ? "bg-[var(--seg-brts)] text-white"
+                    : "text-slate-600 hover:bg-white hover:text-[var(--seg-brts)]"
+                }`}
+              >
+                <BusFront className="h-3.5 w-3.5" />
+                <span>BRTS City</span>
               </Link>
               <Link
                 to="/schools"
-                className={`inline-flex shrink-0 items-center gap-1 rounded-lg px-2.5 py-1 text-xs font-semibold transition ${
+                className={`inline-flex shrink-0 items-center gap-1.5 rounded-lg px-2.5 py-1 font-bold transition ${
                   isSchools
-                    ? "bg-indigo-700 text-white"
-                    : "text-slate-600 hover:bg-white hover:text-indigo-700"
+                    ? "bg-[var(--seg-schools)] text-white"
+                    : "text-slate-600 hover:bg-white hover:text-[var(--seg-schools)]"
                 }`}
               >
                 <School className="h-3.5 w-3.5" />
-                <span>Schools</span>
+                <span>School Bus</span>
               </Link>
             </div>
+
+            <Link
+              to="/operator"
+              className="hidden sm:inline-flex shrink-0 items-center gap-1 text-[11px] font-semibold text-slate-500 hover:text-[#1677E8]"
+            >
+              Operator Login
+            </Link>
           </div>
         </div>
       </header>
 
-      <main className="mx-auto w-full max-w-[1280px] flex-1 px-4 pt-5 pb-24 sm:px-6 sm:pt-6 md:pb-10">
+      <main
+        className={
+          fullBleed
+            ? "mx-auto w-full max-w-[1440px] flex-1 px-3 pt-3 pb-24 sm:px-5 sm:pt-4 md:pb-8"
+            : "mx-auto w-full max-w-[1280px] flex-1 px-4 pt-5 pb-24 sm:px-6 sm:pt-6 md:pb-10"
+        }
+      >
         {children}
       </main>
 
-      {/* Public Transit Trust Footer (Legal, Support, Official Sitilink & Currency) */}
-      <footer className="hidden md:block border-t border-slate-200/80 bg-white/90 py-5 text-xs text-slate-600">
-        <div className="mx-auto flex max-w-[1280px] flex-wrap items-center justify-between gap-4 px-6">
+      {/* Public Transit Trust Footer */}
+      <footer className="hidden md:block border-t border-slate-200/80 bg-white/95 py-4 text-xs text-slate-600">
+        <div className="mx-auto flex max-w-[1440px] flex-wrap items-center justify-between gap-4 px-6">
           <div>
-            <p className="m-0 font-bold text-slate-800">
-              TrackOurBus • Surat BRTS &amp; Sitilink Transit Guide
-            </p>
-            <p className="mt-0.5 mb-0 text-slate-500">{DATA_VERIFIED_LABEL}</p>
+            <span className="font-display font-extrabold text-[#07182D]">
+              RideRadar (trackourbus.com)
+            </span>
+            <span className="mx-2 text-slate-300">•</span>
+            <span className="text-slate-500">{DATA_VERIFIED_LABEL}</span>
           </div>
 
           <div className="flex flex-wrap items-center gap-4 font-semibold">
@@ -264,48 +280,48 @@ export function AppShell({
               href={OFFICIAL_SITILINK_LINKS.timetable}
               target="_blank"
               rel="noreferrer"
-              className="text-[#0f766e] hover:underline"
+              className="text-[#1677E8] hover:underline"
             >
-              Official Sitilink Timetable
+              Sitilink Timetable
             </a>
             <a
               href={OFFICIAL_SITILINK_LINKS.liveBusInfo}
               target="_blank"
               rel="noreferrer"
-              className="text-[#0f766e] hover:underline"
+              className="text-[#1677E8] hover:underline"
             >
-              Sitilink Live Status
+              Sitilink Live Feed
             </a>
             <a
               href={`tel:${OFFICIAL_SITILINK_LINKS.tollFree}`}
-              className="inline-flex items-center gap-1 text-slate-700 hover:text-[#0f766e]"
+              className="inline-flex items-center gap-1 text-slate-700 hover:text-[#1677E8]"
             >
               <Phone className="h-3.5 w-3.5" />
               SMC Helpline: {OFFICIAL_SITILINK_LINKS.tollFree}
             </a>
-            <Link to="/account" className="text-slate-700 hover:text-[#0f766e] hover:underline">
+            <Link to="/account" className="text-slate-700 hover:text-[#1677E8] hover:underline">
               Fares, Privacy &amp; Terms
             </Link>
           </div>
         </div>
       </footer>
 
-      {/* Mobile Bottom Nav (only shown below md breakpoint) */}
+      {/* Mobile Bottom Navigation (5 clean thumb targets) */}
       <nav
-        className="fixed inset-x-2 bottom-2 z-[950] grid grid-cols-4 gap-1 rounded-2xl border border-slate-200 bg-white/96 p-1.5 shadow-xl shadow-slate-900/10 backdrop-blur-xl md:hidden"
+        className="fixed inset-x-2 bottom-2 z-[950] grid grid-cols-5 gap-1 rounded-2xl border border-slate-200 bg-white/96 p-1.5 shadow-xl shadow-[#07182D]/15 backdrop-blur-xl md:hidden"
         aria-label="Mobile navigation"
       >
-        {links.map(({ to, matchPaths, label, icon: Icon }) => {
+        {mobileLinks.map(({ to, matchPaths, label, icon: Icon }) => {
           const isActive = matchPaths.includes(pathname);
           return (
             <Link
               key={to}
               to={to}
-              className={`flex min-h-[48px] flex-col items-center justify-center gap-0.5 rounded-xl py-1.5 text-xs font-bold transition ${
-                isActive ? "bg-teal-50 text-[#0f766e]" : "text-slate-600 hover:text-slate-900"
+              className={`flex min-h-[48px] flex-col items-center justify-center gap-0.5 rounded-xl py-1 text-[11px] font-bold transition ${
+                isActive ? "bg-[#07182D] text-[#20C997]" : "text-slate-600 hover:text-[#07182D]"
               }`}
             >
-              <Icon className="h-5 w-5" />
+              <Icon className="h-4 w-4" />
               <span>{label}</span>
             </Link>
           );

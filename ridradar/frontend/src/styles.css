@@ -1,22 +1,40 @@
 @import "tailwindcss";
 
 :root {
-  --ink: #0f172a;
+  --navy: #07182d;
+  --navy-soft: #0f2544;
+  --blue: #1677e8;
+  --signal: #20c997;
+  --ink: #07182d;
   --muted: #64748b;
-  --paper: #f1f5f9;
+  --paper: #f5f7fa;
   --surface: #ffffff;
   --line: #e2e8f0;
-  --accent: #0d9488;
-  --accent-dark: #0f766e;
-  --accent-soft: #ccfbf1;
-  --live: #10b981;
+  --accent: #1677e8;
+  --accent-dark: #0e5cc0;
+  --accent-soft: #eff6ff;
+  --live: #20c997;
   --warn: #f59e0b;
   --offline: #ef4444;
+  --seg-svnit: #2563eb;
+  --seg-svnit-soft: #eff6ff;
+  --seg-brts: #ea580c;
+  --seg-brts-soft: #fff7ed;
+  --seg-schools: #16a34a;
+  --seg-schools-soft: #f0fdf4;
+  --dur-fast: 180ms;
+  --dur-med: 320ms;
+  --ease-expo: cubic-bezier(0.16, 1, 0.3, 1);
 }
 
 * {
   box-sizing: border-box;
   border-color: var(--line);
+}
+
+:focus-visible {
+  outline: 2.5px solid var(--blue);
+  outline-offset: 2px;
 }
 
 html,
@@ -27,12 +45,109 @@ body,
 }
 
 body {
-  background: radial-gradient(circle at top right, #ecfdf5 0%, #f1f5f9 45%, #f8fafc 100%);
+  background: var(--paper);
   color: var(--ink);
-  font-family: "Plus Jakarta Sans", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  font-family: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
   -webkit-font-smoothing: antialiased;
   overflow-x: hidden;
-  transition: background-color 0.2s ease, color 0.2s ease;
+  transition: background-color var(--dur-fast) ease, color var(--dur-fast) ease;
+}
+
+h1,
+h2,
+h3,
+h4,
+.font-display {
+  font-family: "Manrope", "Inter", -apple-system, BlinkMacSystemFont, sans-serif;
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+/* 1.5s Deep Navy Animated Radar Reveal Splash */
+@keyframes splashDotIn {
+  0% {
+    transform: scale(0.2);
+    opacity: 0;
+  }
+  100% {
+    transform: scale(1);
+    opacity: 1;
+  }
+}
+
+@keyframes splashWave {
+  0% {
+    transform: scale(0.35);
+    opacity: 0.85;
+  }
+  100% {
+    transform: scale(2.8);
+    opacity: 0;
+  }
+}
+
+@keyframes splashDrawLine {
+  0% {
+    stroke-dashoffset: 120;
+    opacity: 0;
+  }
+  30% {
+    opacity: 1;
+  }
+  100% {
+    stroke-dashoffset: 0;
+    opacity: 1;
+  }
+}
+
+@keyframes splashWordIn {
+  0% {
+    opacity: 0;
+    transform: translateY(10px);
+  }
+  100% {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.splash-dot {
+  animation: splashDotIn 0.35s var(--ease-expo) both;
+}
+
+.splash-wave-1 {
+  animation: splashWave 1.2s var(--ease-expo) 0.12s infinite;
+}
+
+.splash-wave-2 {
+  animation: splashWave 1.2s var(--ease-expo) 0.45s infinite;
+}
+
+.splash-route-path {
+  stroke-dasharray: 120;
+  stroke-dashoffset: 120;
+  animation: splashDrawLine 0.7s var(--ease-expo) 0.25s forwards;
+}
+
+.splash-wordmark {
+  animation: splashWordIn 0.45s var(--ease-expo) 0.45s both;
+}
+
+.splash-tagline {
+  animation: splashWordIn 0.45s var(--ease-expo) 0.68s both;
+}
+
+/* Reduced-motion accessibility & weak-device guard */
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
 }
 
 /* Site-wide accessible Dark Mode & Large Text modes */
