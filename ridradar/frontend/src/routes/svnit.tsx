@@ -3,6 +3,7 @@ import { createFileRoute } from "@tanstack/react-router";
 import { AlertCircle, Gauge, GraduationCap, LocateFixed, MapPin, Share2 } from "lucide-react";
 import { AppShell } from "@/components/AppShell";
 import { TrackerMap } from "@/components/TrackerMap";
+import { distanceKm, getNearestStops } from "@/data/suratBrts";
 import { useRiderPrefs } from "@/hooks/useRiderPrefs";
 import { useSupabaseTracker } from "@/hooks/useSupabaseTracker";
 
@@ -83,6 +84,22 @@ function SvnitSegmentPage() {
   const busLocation = tracker.rawLastLocation;
   const lastSeen = formatLastSeenIst(busLocation?.receivedAt, nowMs);
   const isOnline = Boolean(busLocation) && lastSeen.ageMs <= SVNIT_ONLINE_THRESHOLD_MS;
+
+  const nearbyPlace = busLocation
+    ? getNearestStops(busLocation.latitude, busLocation.longitude, 1)[0]
+    : null;
+
+  const userToBusMeters =
+    userCoords && busLocation
+      ? Math.round(
+          distanceKm(
+            userCoords.lat,
+            userCoords.lng,
+            busLocation.latitude,
+            busLocation.longitude
+          ) * 1000
+        )
+      : null;
 
   const handleShare = async () => {
     try {
@@ -219,11 +236,19 @@ function SvnitSegmentPage() {
 
               <div className="rounded-2xl border border-emerald-200 bg-emerald-50/70 p-4">
                 <p className="m-0 flex items-center gap-1.5 text-xs font-bold uppercase tracking-wider text-emerald-800">
-                  <MapPin className="h-3.5 w-3.5" /> Exact GPS Coordinates
+                  <MapPin className="h-3.5 w-3.5" /> Nearby Location
                 </p>
-                <p className="mt-1 mb-0 font-mono text-base font-extrabold text-slate-900">
-                  {busLocation.latitude.toFixed(6)}, {busLocation.longitude.toFixed(6)}
+                <p className="mt-1 mb-0 text-base font-extrabold text-slate-900">
+                  {nearbyPlace ? `Near ${nearbyPlace.stop.name}` : "SVNIT Campus"}
                 </p>
+                {userToBusMeters !== null && (
+                  <p className="mt-1 mb-0 text-xs font-bold text-blue-700">
+                    Distance from you:{" "}
+                    {userToBusMeters >= 1000
+                      ? `${(userToBusMeters / 1000).toFixed(1)} km`
+                      : `${userToBusMeters} m`}
+                  </p>
+                )}
                 <p className="mt-1 mb-0 text-xs font-semibold text-emerald-900">
                   {lastSeen.exact.replace("Last seen ", "Updated ")}
                 </p>
@@ -244,9 +269,17 @@ function SvnitSegmentPage() {
                 <p className="mt-0.5 mb-0 text-xs font-semibold text-slate-600">
                   {lastSeen.exact}
                 </p>
-                <p className="mt-2 mb-0 font-mono text-xs font-bold text-slate-700">
-                  {busLocation.latitude.toFixed(6)}, {busLocation.longitude.toFixed(6)}
+                <p className="mt-2 mb-0 text-xs font-bold text-slate-800">
+                  {nearbyPlace ? `Near ${nearbyPlace.stop.name}` : "SVNIT Campus"}
                 </p>
+                {userToBusMeters !== null && (
+                  <p className="mt-1 mb-0 text-xs font-bold text-blue-700">
+                    Distance from you:{" "}
+                    {userToBusMeters >= 1000
+                      ? `${(userToBusMeters / 1000).toFixed(1)} km`
+                      : `${userToBusMeters} m`}
+                  </p>
+                )}
               </div>
             </div>
           ) : (

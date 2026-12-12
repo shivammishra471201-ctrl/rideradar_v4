@@ -525,8 +525,34 @@ export function TrackerMap({
           animate: true,
         });
       }
+
+      // Connect a dotted line between user GPS and bus location
+      if (location && shouldShowBusMarker) {
+        const busLatLng: [number, number] = [location.latitude, location.longitude];
+        const busMeters = Math.round(
+          haversineMeters(
+            userLocation.lat,
+            userLocation.lng,
+            location.latitude,
+            location.longitude
+          )
+        );
+        const distLabel =
+          busMeters >= 1000 ? `${(busMeters / 1000).toFixed(1)} km` : `${busMeters} m`;
+
+        leaflet
+          .polyline([userLatLng, busLatLng], {
+            color: "#1677e8",
+            weight: 3.5,
+            opacity: 0.85,
+            dashArray: "6 8",
+            lineCap: "round",
+          })
+          .bindTooltip(`${distLabel} to bus`, { permanent: true, direction: "center" })
+          .addTo(layer);
+      }
     });
-  }, [userLocation, nearestStop, mapReady]);
+  }, [userLocation, nearestStop, location, shouldShowBusMarker, mapReady]);
 
   // Switch basemap tiles smoothly
   useEffect(() => {
