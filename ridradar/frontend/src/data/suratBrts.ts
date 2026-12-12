@@ -724,6 +724,79 @@ export function getNearestStop(lat: number, lng: number): { stop: SuratStop; km:
   return { stop: first.stop, km: first.km };
 }
 
+/**
+ * Computes bus progress along an ordered stop sequence, remaining route-segment distance
+ * (sum of ordered segments from nearest stop to target stop, not raw straight-line),
+ * and detects if the bus is off-route (> 1.5 km from any stop on the corridor).
+ */
+export function getRouteProgressAlongStops(
+  busLat: number,
+  busLng: number,
+  stops: { id: string; name: string; lat: number; lng: number }[],
+  selectedStopId: string
+): {
+  nearestIndex: number;
+  nextIndex: number;
+  selectedIndex: number;
+  remainingKm: number;
+  progressPercent: number;
+  isOffRoute: boolean;
+  distanceToNearestKm: number;
+} {
+  if (stops.length === 0) {
+    return {
+      nearestIndex: 0,
+      nextIndex: 0,
+      selectedIndex: 0,
+      remainingKm: 0,
+      progressPercent: 0,
+      isOffRoute: true,
+      distanceToNearestKm: Infinity,
+    };
+  }
+
+  let nearestIndex = 0;
+  let minKm = distanceKm(busLat, busLng, stops[0].lat, stops[0].lng);
+  for (let i = 1; i < stops.length; i++) {
+    const d = distanceKm(busLat, busLng, stops[i].lat, stops[i].lng);
+    if (d < minKm) {
+      minKm = d;
+      nearestIndex = i;
+    }
+  }
+
+  const nextIndex = Math.min(stops.length - 1, nearestIndex + 1);
+  const selIdx = stops.findIndex((s) => s.id === selectedStopId);
+  const selectedIndex = selIdx >= 0 ? selIdx : stops.length - 1;
+
+  let remainingKm = 0;
+  if (selectedIndex > nearestIndex) {
+    for (let i = nearestIndex; i < selectedIndex; i++) {
+      remainingKm += distanceKm(
+        stops[i].lat,
+        stops[i].lng,
+        stops[i + 1].lat,
+        stops[i + 1].lng
+      );
+    }
+  } else if (selectedIndex === nearestIndex) {
+    remainingKm = minKm;
+  }
+
+  const progressPercent =
+    stops.length > 1 ? Math.round((nearestIndex / (stops.length - 1)) * 100) : 0;
+
+  return {
+    nearestIndex,
+    nextIndex,
+    selectedIndex,
+    remainingKm,
+    progressPercent,
+    isOffRoute: minKm > 1.5,
+    distanceToNearestKm: minKm,
+  };
+}
+
 export function estimateEtaMinutes(
   busLat: number,
   busLng: number,

@@ -209,7 +209,7 @@ function SvnitSegmentPage() {
               <div className="flex items-center justify-between gap-2">
                 <span className="inline-flex items-center gap-1.5 text-xs font-extrabold uppercase tracking-wider text-emerald-700">
                   <span className="h-2.5 w-2.5 rounded-full bg-emerald-600" />
-                  Live ({busLocation.id})
+                  Live (BUS NO. 1)
                 </span>
                 <span className="inline-flex items-center gap-1 text-xs font-bold text-slate-600">
                   <Gauge className="h-3.5 w-3.5" />
@@ -236,7 +236,7 @@ function SvnitSegmentPage() {
                   <span className="h-2.5 w-2.5 rounded-full bg-slate-400" />
                   Offline • Last Known Position
                 </span>
-                <span className="text-[11px] font-bold text-slate-500">{busLocation.id}</span>
+                <span className="text-[11px] font-bold text-slate-500">BUS NO. 1</span>
               </div>
 
               <div className="rounded-2xl border border-slate-200 bg-slate-50 p-4">

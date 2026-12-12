@@ -112,7 +112,7 @@ export function AppShell({
             </span>
             <div className="leading-tight">
               <span className="font-display block text-[17px] font-extrabold tracking-tight text-[#07182D]">
-                μbility
+                mubility <span className="text-[#1677E8]">μ</span>
               </span>
               <span className="block text-[11px] font-semibold text-[#1677E8]">
                 Every Journey, Predictable
@@ -269,7 +269,7 @@ export function AppShell({
         <div className="mx-auto flex max-w-[1440px] flex-wrap items-center justify-between gap-4 px-6">
           <div>
             <span className="font-display font-extrabold text-[#07182D]">
-              μbility (trackourbus.com)
+              mubility (μ) • trackourbus.com
             </span>
             <span className="mx-2 text-slate-300">•</span>
             <span className="text-slate-500">{DATA_VERIFIED_LABEL}</span>

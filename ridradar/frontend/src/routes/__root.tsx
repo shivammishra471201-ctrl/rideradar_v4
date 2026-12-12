@@ -69,7 +69,7 @@ function ErrorComponent({ error, reset }: ErrorComponentProps) {
   );
 }
 
-const TITLE = "μbility — Every Journey, Predictable | Surat Transit";
+const TITLE = "mubility (μ) — Every Journey, Predictable | Surat Transit";
 const DESCRIPTION =
   "One unified mobility platform for Surat BRTS & City Bus, SVNIT Campus Shuttles, and Verified School Transport. Plan routes, view live and scheduled arrivals, and compare fares.";
 
@@ -80,12 +80,12 @@ export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()(
       { name: "viewport", content: "width=device-width, initial-scale=1" },
       { title: TITLE },
       { name: "description", content: DESCRIPTION },
-      { name: "author", content: "μbility" },
+      { name: "author", content: "mubility" },
       { name: "theme-color", content: "#07182D" },
       { property: "og:title", content: TITLE },
       { property: "og:description", content: DESCRIPTION },
       { property: "og:type", content: "website" },
-      { property: "og:site_name", content: "μbility" },
+      { property: "og:site_name", content: "mubility" },
       { name: "twitter:card", content: "summary_large_image" },
       { name: "twitter:title", content: TITLE },
       { name: "twitter:description", content: DESCRIPTION },

@@ -103,9 +103,10 @@ function buildBusMarkerHtml(
   isOffline = false
 ): string {
   const moving = !isOffline && typeof speed === "number" && speed > 2;
-  const fill = isOffline ? "#64748b" : "#0f766e";
+  const bodyColor = isOffline ? "#64748b" : "#1677e8";
+  const roofColor = isOffline ? "#475569" : "#0e5cc0";
   const ringStyle = isOffline ? 'style="display:none;"' : "";
-  const rootStyle = isOffline ? 'style="opacity:0.65;filter:grayscale(0.85);"' : "";
+  const rootStyle = isOffline ? 'style="opacity:0.7;filter:grayscale(0.8);"' : "";
   return `
     <div class="bus-marker-root ${moving ? "is-moving" : ""}" ${rootStyle}>
       <span class="bus-radar-ring" ${ringStyle}></span>
@@ -113,12 +114,15 @@ function buildBusMarkerHtml(
       <div class="bus-heading-wrap" style="transform: rotate(${heading}deg);">
         <span class="bus-heading-arrow"></span>
         <div class="bus-pill">
-          <svg width="42" height="42" viewBox="0 0 42 42" fill="none" xmlns="http://www.w3.org/2000/svg">
-            <circle cx="21" cy="21" r="19" fill="${fill}" stroke="#ffffff" stroke-width="3"/>
-            <rect x="13.5" y="10" width="15" height="20" rx="4.5" fill="#ffffff"/>
-            <rect x="15.5" y="12.5" width="11" height="6.5" rx="1.5" fill="${fill}"/>
-            <circle cx="16.8" cy="25.5" r="1.4" fill="${fill}"/>
-            <circle cx="25.2" cy="25.5" r="1.4" fill="${fill}"/>
+          <svg width="46" height="46" viewBox="0 0 46 46" fill="none" xmlns="http://www.w3.org/2000/svg">
+            <circle cx="23" cy="23" r="21" fill="#ffffff" stroke="${bodyColor}" stroke-width="2.5"/>
+            <rect x="14.5" y="9.5" width="17" height="27" rx="5" fill="${bodyColor}"/>
+            <rect x="16.5" y="12" width="13" height="6.5" rx="2" fill="#e0f2fe"/>
+            <rect x="18" y="20.5" width="10" height="8" rx="1.5" fill="${roofColor}"/>
+            <rect x="12.5" y="13.5" width="2" height="4" rx="1" fill="${roofColor}"/>
+            <rect x="31.5" y="13.5" width="2" height="4" rx="1" fill="${roofColor}"/>
+            <circle cx="17.5" cy="33.5" r="1.4" fill="#fef08a"/>
+            <circle cx="28.5" cy="33.5" r="1.4" fill="#fef08a"/>
           </svg>
         </div>
       </div>
