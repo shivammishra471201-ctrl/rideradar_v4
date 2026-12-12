@@ -171,6 +171,7 @@ function SchoolDemoPage() {
             location={busLocation}
             status={isFreshLive ? "LIVE" : "OFFLINE"}
             showOfflineMarker={Boolean(busLocation)}
+            intelligentCamera
             lastSeenRelative={busLocation ? `Last update ${lastUpdate.relative}` : "Location unavailable"}
             lastSeenExact={busLocation ? `Updated ${lastUpdate.exact}` : undefined}
             locationUnavailableMessage={

@@ -216,6 +216,7 @@ export function BrtsSingleDemoPage() {
             location={busLocation}
             status={freshness === "LIVE" ? "LIVE" : "OFFLINE"}
             showOfflineMarker={Boolean(busLocation)}
+            intelligentCamera
             lastSeenRelative={busLocation ? `Last seen ${lastUpdate.relative}` : "Location unavailable"}
             lastSeenExact={busLocation ? lastUpdate.exact : undefined}
             locationUnavailableMessage={

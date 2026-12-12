@@ -4,6 +4,14 @@ import { SURAT_STOPS } from "@/data/suratBrts";
 import type { TrackerLocation, TrackerStatus } from "@/types/telemetry";
 import "leaflet/dist/leaflet.css";
 
+// Configurable distance-based camera framing thresholds (BRTS & School intelligent auto-zoom)
+export const CAMERA_ZOOM_TIERS = {
+  farMeters: 5000,       // > 5 km: wide view
+  mediumMeters: 2000,    // 2 km – 5 km: medium-wide view
+  closeMeters: 500,      // 500 m – 2 km: closer view; <= 500 m: street-level view
+  minMoveThresholdM: 80, // Ignore tiny GPS jitter < 80 m to prevent oscillation
+} as const;
+
 export const SURAT_CENTER: [number, number] = [21.1702, 72.8311];
 
 type MapStyleId = "clean" | "satellite" | "night" | "street" | "topo";
@@ -186,6 +194,7 @@ export function TrackerMap({
   highlightedRoute = null,
   showDefaultBrtsStops = true,
   showOfflineMarker = false,
+  intelligentCamera = false,
   lastSeenRelative,
   lastSeenExact,
   locationUnavailableMessage,
@@ -198,6 +207,7 @@ export function TrackerMap({
   highlightedRoute?: HighlightedRoute | null;
   showDefaultBrtsStops?: boolean;
   showOfflineMarker?: boolean;
+  intelligentCamera?: boolean;
   lastSeenRelative?: string;
   lastSeenExact?: string;
   locationUnavailableMessage?: string;
@@ -216,6 +226,13 @@ export function TrackerMap({
   const currentHeadingRef = useRef<number>(0);
   const lastPingMsRef = useRef<number>(0);
   const autoFollowRef = useRef<boolean>(true);
+  const lastCameraFramingRef = useRef<{
+    busLat: number;
+    busLng: number;
+    targetLat: number;
+    targetLng: number;
+    tier: string;
+  } | null>(null);
 
   const [mapReady, setMapReady] = useState(false);
   const [mapStyle, setMapStyle] = useState<MapStyleId>("clean");
@@ -763,7 +780,14 @@ export function TrackerMap({
     if (!mapReady || !mapRef.current || !shouldShowBusMarker || !location) return;
     if (!autoFollowRef.current) return;
 
-    const targetPoint = userLocation ?? (focusStop ? { lat: focusStop.lat, lng: focusStop.lng } : null);
+    // Intelligent camera mode (BRTS & School): only auto-zoom on fresh LIVE GPS
+    if (intelligentCamera && status !== "LIVE") return;
+
+    const targetPoint = intelligentCamera
+      ? (focusStop
+          ? { lat: focusStop.lat, lng: focusStop.lng }
+          : userLocation ?? null)
+      : (userLocation ?? (focusStop ? { lat: focusStop.lat, lng: focusStop.lng } : null));
     if (!targetPoint) return;
 
     const distMeters = haversineMeters(
@@ -773,11 +797,51 @@ export function TrackerMap({
       targetPoint.lng
     );
 
+    if (intelligentCamera) {
+      const tier =
+        distMeters > CAMERA_ZOOM_TIERS.farMeters
+          ? "wide"
+          : distMeters > CAMERA_ZOOM_TIERS.mediumMeters
+            ? "medium"
+            : distMeters > CAMERA_ZOOM_TIERS.closeMeters
+              ? "closer"
+              : "street";
+
+      const prev = lastCameraFramingRef.current;
+      if (prev && prev.tier === tier) {
+        const busMoved = haversineMeters(prev.busLat, prev.busLng, location.latitude, location.longitude);
+        const targetMoved = haversineMeters(prev.targetLat, prev.targetLng, targetPoint.lat, targetPoint.lng);
+        if (
+          busMoved < CAMERA_ZOOM_TIERS.minMoveThresholdM &&
+          targetMoved < CAMERA_ZOOM_TIERS.minMoveThresholdM
+        ) {
+          return; // Skip micro-updates to prevent camera oscillation
+        }
+      }
+
+      lastCameraFramingRef.current = {
+        busLat: location.latitude,
+        busLng: location.longitude,
+        targetLat: targetPoint.lat,
+        targetLng: targetPoint.lng,
+        tier,
+      };
+    }
+
     void import("leaflet").then(({ default: leaflet }) => {
       const map = mapRef.current;
       if (!map || !autoFollowRef.current) return;
 
-      if (distMeters <= 250) {
+      const closeThreshold = intelligentCamera ? CAMERA_ZOOM_TIERS.closeMeters : 250;
+      const maxZoom = intelligentCamera
+        ? distMeters > CAMERA_ZOOM_TIERS.farMeters
+          ? 12
+          : distMeters > CAMERA_ZOOM_TIERS.mediumMeters
+            ? 14
+            : 15.5
+        : 16;
+
+      if (distMeters <= closeThreshold) {
         map.flyTo([location.latitude, location.longitude], 17, {
           duration: 0.65,
           easeLinearity: 0.25,
@@ -788,8 +852,9 @@ export function TrackerMap({
           [targetPoint.lat, targetPoint.lng],
         ]);
         map.fitBounds(bounds, {
-          padding: [64, 64],
-          maxZoom: 16,
+          paddingTopLeft: [56, 72],
+          paddingBottomRight: [56, 84],
+          maxZoom,
           animate: true,
         });
       }
@@ -797,6 +862,8 @@ export function TrackerMap({
   }, [
     mapReady,
     shouldShowBusMarker,
+    intelligentCamera,
+    status,
     location?.latitude,
     location?.longitude,
     userLocation?.lat,
