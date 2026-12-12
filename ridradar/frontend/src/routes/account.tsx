@@ -275,7 +275,7 @@ function MorePage() {
             <div className="mt-3 space-y-2 text-xs leading-relaxed text-slate-600">
               <p className="m-0">
                 <strong>About TrackOurBus:</strong> Independent Surat commuter web guide built by
-                TrackOurBus (Rideradar team) in collaboration with public SMC Sitilink timetable
+                TrackOurBus (μbility team) in collaboration with public SMC Sitilink timetable
                 records ({DATA_VERIFIED_LABEL}).
               </p>
               <p className="m-0">

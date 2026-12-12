@@ -54,7 +54,7 @@ export function SplashOverlay({ onDone }: { onDone?: () => void }) {
   return (
     <div
       role="dialog"
-      aria-label="RideRadar welcome animation"
+      aria-label="μbility welcome animation"
       className={`fixed inset-0 z-[2000] flex flex-col items-center justify-center bg-[#07182D] px-6 text-white transition-opacity duration-300 ${
         fading ? "opacity-0 pointer-events-none" : "opacity-100"
       }`}
