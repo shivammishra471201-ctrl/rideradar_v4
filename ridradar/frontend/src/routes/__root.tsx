@@ -69,9 +69,9 @@ function ErrorComponent({ error, reset }: ErrorComponentProps) {
   );
 }
 
-const TITLE = "TrackOurBus — Surat BRTS & City Bus Live Guide";
+const TITLE = "RideRadar — Every Journey, Predictable | Surat Transit";
 const DESCRIPTION =
-  "Plan Surat BRTS & Sitilink City Bus routes, check scheduled and live bus arrivals, find nearby stations, and compare official fares on TrackOurBus.";
+  "One unified mobility platform for Surat BRTS & City Bus, SVNIT Campus Shuttles, and Verified School Transport. Plan routes, view live and scheduled arrivals, and compare fares.";
 
 export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()({
   head: () => ({
@@ -80,12 +80,12 @@ export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()(
       { name: "viewport", content: "width=device-width, initial-scale=1" },
       { title: TITLE },
       { name: "description", content: DESCRIPTION },
-      { name: "author", content: "Rideradar" },
-      { name: "theme-color", content: "#0d9488" },
+      { name: "author", content: "RideRadar" },
+      { name: "theme-color", content: "#07182D" },
       { property: "og:title", content: TITLE },
       { property: "og:description", content: DESCRIPTION },
       { property: "og:type", content: "website" },
-      { property: "og:site_name", content: "TrackOurBus" },
+      { property: "og:site_name", content: "RideRadar" },
       { name: "twitter:card", content: "summary_large_image" },
       { name: "twitter:title", content: TITLE },
       { name: "twitter:description", content: DESCRIPTION },
@@ -97,7 +97,7 @@ export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()(
       { rel: "preconnect", href: "https://fonts.gstatic.com", crossOrigin: "anonymous" },
       {
         rel: "stylesheet",
-        href: "https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@500;700&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap",
+        href: "https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@500;700&family=Manrope:wght@600;700;800&display=swap",
       },
       { rel: "stylesheet", href: appCss },
       { rel: "icon", href: "/favicon.ico", type: "image/x-icon" },
