@@ -7,6 +7,7 @@ import {
   Clock,
   Compass,
   Gauge,
+  LocateFixed,
   MapPin,
   Navigation,
   Radio,
@@ -15,6 +16,7 @@ import {
 import { AppShell } from "@/components/AppShell";
 import { TrackerMap } from "@/components/TrackerMap";
 import {
+  distanceKm,
   findRouteByParam,
   getRouteProgressAlongStops,
   getRouteStops,
@@ -80,10 +82,31 @@ export function BrtsSingleDemoPage() {
   const prefs = useRiderPrefs();
   const [reverseDirection, setReverseDirection] = useState(false);
   const [nowMs, setNowMs] = useState(0);
+  const [userCoords, setUserCoords] = useState<{ lat: number; lng: number } | null>(null);
+  const [userAccuracy, setUserAccuracy] = useState<number | null>(null);
+  const [gpsStatus, setGpsStatus] = useState<"idle" | "loading" | "granted" | "denied">("idle");
+
+  const requestUserGps = () => {
+    if (typeof navigator === "undefined" || !navigator.geolocation) {
+      setGpsStatus("denied");
+      return;
+    }
+    setGpsStatus("loading");
+    navigator.geolocation.getCurrentPosition(
+      (pos) => {
+        setUserCoords({ lat: pos.coords.latitude, lng: pos.coords.longitude });
+        setUserAccuracy(pos.coords.accuracy ?? null);
+        setGpsStatus("granted");
+      },
+      () => setGpsStatus("denied"),
+      { enableHighAccuracy: true, timeout: 7000 }
+    );
+  };
 
   useEffect(() => {
     setNowMs(Date.now());
     const id = window.setInterval(() => setNowMs(Date.now()), 5000);
+    requestUserGps();
     return () => window.clearInterval(id);
   }, []);
 
@@ -142,6 +165,21 @@ export function BrtsSingleDemoPage() {
     const dwellMin = stopsRemaining * 0.6; // ~36s station dwell per intermediate stop
     return Math.max(1, Math.round(travelMin + dwellMin));
   }, [freshness, busLocation, progress]);
+
+  const straightLineMeters =
+    userCoords && busLocation
+      ? Math.round(
+          distanceKm(
+            userCoords.lat,
+            userCoords.lng,
+            busLocation.latitude,
+            busLocation.longitude
+          ) * 1000
+        )
+      : null;
+
+  const formatDist = (meters: number) =>
+    meters >= 1000 ? `${(meters / 1000).toFixed(2)} km` : `${meters} m`;
 
   const currentOrigin = reverseDirection ? demoRoute.destination : demoRoute.origin;
   const currentDestination = reverseDirection ? demoRoute.origin : demoRoute.destination;
@@ -209,12 +247,63 @@ export function BrtsSingleDemoPage() {
         </div>
       </section>
 
+      {/* Persistent Passenger & Bus 1 Distance Card */}
+      <section className="mb-4 rounded-2xl border border-blue-200 bg-blue-50/70 px-4 py-3 text-xs">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="flex flex-wrap items-center gap-3">
+            <span className="inline-flex items-center gap-1.5 font-extrabold text-[#07182D]">
+              <span className="h-2.5 w-2.5 rounded-full bg-blue-600" />
+              You are here:{" "}
+              {gpsStatus === "loading"
+                ? "Locating..."
+                : gpsStatus === "granted"
+                  ? `GPS active${userAccuracy ? ` (±${Math.round(userAccuracy)} m)` : ""}`
+                  : "Using selected stop (enable GPS for live distance)"}
+            </span>
+            <span className="text-slate-300">•</span>
+            <span className="font-extrabold text-[#1677E8]">Bus 1 (BRT {demoRoute.routeNo})</span>
+            {straightLineMeters !== null && (
+              <>
+                <span className="text-slate-300">•</span>
+                <span className="font-extrabold text-[#07182D]">
+                  Straight-line: {formatDist(straightLineMeters)}
+                </span>
+              </>
+            )}
+            {progress && (
+              <>
+                <span className="text-slate-300">•</span>
+                <span className="font-bold text-slate-700">
+                  Along route to stop: {progress.remainingKm.toFixed(2)} km
+                </span>
+              </>
+            )}
+          </div>
+
+          <button
+            type="button"
+            onClick={requestUserGps}
+            className="inline-flex min-h-[32px] items-center gap-1 rounded-xl bg-white px-2.5 font-bold text-[#1677E8] border border-blue-200 hover:bg-blue-50"
+          >
+            <LocateFixed className="h-3.5 w-3.5" />
+            {gpsStatus === "granted" ? "Refresh GPS" : "Enable GPS"}
+          </button>
+        </div>
+        {gpsStatus === "denied" && (
+          <p className="mt-1 mb-0 text-[11px] font-semibold text-amber-800">
+            Location permission denied — allow location access in your browser site settings to track your live distance to Bus 1.
+          </p>
+        )}
+      </section>
+
       {/* Main Split: Map (Single Bus + Single Route) & Live Tracking Info Panel */}
       <div className="grid grid-cols-1 items-start gap-5 lg:grid-cols-[minmax(0,1fr)_390px]">
         <div className="space-y-2">
           <TrackerMap
             location={busLocation}
             status={freshness === "LIVE" ? "LIVE" : "OFFLINE"}
+            userLocation={userCoords}
+            userAccuracy={userAccuracy}
             showOfflineMarker={Boolean(busLocation)}
             intelligentCamera
             lastSeenRelative={busLocation ? `Last seen ${lastUpdate.relative}` : "Location unavailable"}

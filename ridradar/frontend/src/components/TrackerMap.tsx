@@ -189,6 +189,7 @@ export function TrackerMap({
   location,
   status = "OFFLINE",
   userLocation = null,
+  userAccuracy = null,
   nearestStop = null,
   focusStop = null,
   highlightedRoute = null,
@@ -202,6 +203,7 @@ export function TrackerMap({
   location: TrackerLocation | null;
   status?: TrackerStatus;
   userLocation?: { lat: number; lng: number } | null;
+  userAccuracy?: number | null;
   nearestStop?: MapPoint | null;
   focusStop?: MapPoint | null;
   highlightedRoute?: HighlightedRoute | null;
@@ -238,6 +240,7 @@ export function TrackerMap({
   const [mapStyle, setMapStyle] = useState<MapStyleId>("clean");
   const [showExtraLayers, setShowExtraLayers] = useState(false);
   const [autoFollow, setAutoFollow] = useState(true);
+  const [exploreMode, setExploreMode] = useState(false);
 
   // Show marker when LIVE, or at last known position (greyed out) when showOfflineMarker is enabled
   const hasActiveLivePin = Boolean(location) && status === "LIVE";
@@ -286,6 +289,14 @@ export function TrackerMap({
         .setView(initialPos, 13);
 
       leaflet.control.zoom({ position: "bottomleft" }).addTo(map);
+
+      // On touch/mobile devices, disable single-finger map dragging by default so page vertical scroll works naturally
+      const isTouch =
+        typeof window !== "undefined" &&
+        ("ontouchstart" in window || navigator.maxTouchPoints > 0);
+      if (isTouch) {
+        map.dragging.disable();
+      }
 
       map.on("dragstart", () => {
         autoFollowRef.current = false;
@@ -489,6 +500,19 @@ export function TrackerMap({
         .bindTooltip("You are here", { direction: "top", offset: [0, -10] })
         .addTo(layer);
 
+      if (typeof userAccuracy === "number" && Number.isFinite(userAccuracy) && userAccuracy > 0) {
+        leaflet
+          .circle(userLatLng, {
+            radius: Math.min(250, Math.max(20, userAccuracy)),
+            color: "#2563eb",
+            weight: 1,
+            opacity: 0.35,
+            fillColor: "#3b82f6",
+            fillOpacity: 0.12,
+          })
+          .addTo(layer);
+      }
+
       if (nearestStop) {
         const stopLatLng: [number, number] = [nearestStop.lat, nearestStop.lng];
         const meters = Math.round(
@@ -679,7 +703,9 @@ export function TrackerMap({
         lastPingMsRef.current = performance.now();
         trailPointsRef.current = isOfflineMarker ? [] : [targetPoint];
         trailLineRef.current?.setLatLngs(isOfflineMarker ? [] : [targetPoint]);
-        map.setView(targetPoint, 15, { animate: true });
+        if (!userLocation && !intelligentCamera) {
+          map.setView(targetPoint, 15, { animate: true });
+        }
         return;
       }
 
@@ -757,7 +783,7 @@ export function TrackerMap({
           trailLineRef.current.setLatLngs([...pts, [lat, lng]]);
         }
 
-        if (autoFollowRef.current) {
+        if (autoFollowRef.current && !userLocation && !intelligentCamera) {
           const center = map.getCenter();
           if (Math.hypot(center.lat - lat, center.lng - lng) > 0.00002) {
             map.panTo([lat, lng], { animate: false });
@@ -775,19 +801,36 @@ export function TrackerMap({
     });
   }, [shouldShowBusMarker, isOfflineMarker, lastSeenRelative, lastSeenExact, location, mapReady, highlightedRoute?.busName]);
 
-  // Rapido / Uber style dynamic auto-zoom: zooms out when bus & user/stop are far, zooms in as bus approaches
+  // Toggle explicit Explore Map mode (enables/disables 1-finger map dragging so page scroll stays smooth)
+  useEffect(() => {
+    if (!mapReady || !mapRef.current) return;
+    if (exploreMode) {
+      mapRef.current.dragging.enable();
+      setAutoFollow(false);
+      autoFollowRef.current = false;
+    } else {
+      const isTouch =
+        typeof window !== "undefined" &&
+        ("ontouchstart" in window || navigator.maxTouchPoints > 0);
+      if (isTouch) {
+        mapRef.current.dragging.disable();
+      }
+    }
+  }, [exploreMode, mapReady]);
+
+  // ONE coordinated camera controller: always keeps both passenger GPS and bus visible together
   useEffect(() => {
     if (!mapReady || !mapRef.current || !shouldShowBusMarker || !location) return;
-    if (!autoFollowRef.current) return;
+    if (!autoFollowRef.current || exploreMode) return;
 
     // Intelligent camera mode (BRTS & School): only auto-zoom on fresh LIVE GPS
     if (intelligentCamera && status !== "LIVE") return;
 
-    const targetPoint = intelligentCamera
-      ? (focusStop
-          ? { lat: focusStop.lat, lng: focusStop.lng }
-          : userLocation ?? null)
-      : (userLocation ?? (focusStop ? { lat: focusStop.lat, lng: focusStop.lng } : null));
+    const targetPoint = userLocation
+      ? userLocation
+      : focusStop
+        ? { lat: focusStop.lat, lng: focusStop.lng }
+        : null;
     if (!targetPoint) return;
 
     const distMeters = haversineMeters(
@@ -815,7 +858,7 @@ export function TrackerMap({
           busMoved < CAMERA_ZOOM_TIERS.minMoveThresholdM &&
           targetMoved < CAMERA_ZOOM_TIERS.minMoveThresholdM
         ) {
-          return; // Skip micro-updates to prevent camera oscillation
+          return;
         }
       }
 
@@ -832,38 +875,34 @@ export function TrackerMap({
       const map = mapRef.current;
       if (!map || !autoFollowRef.current) return;
 
-      const closeThreshold = intelligentCamera ? CAMERA_ZOOM_TIERS.closeMeters : 250;
       const maxZoom = intelligentCamera
         ? distMeters > CAMERA_ZOOM_TIERS.farMeters
           ? 12
           : distMeters > CAMERA_ZOOM_TIERS.mediumMeters
             ? 14
-            : 15.5
+            : distMeters > CAMERA_ZOOM_TIERS.closeMeters
+              ? 15.5
+              : 16.5
         : 16;
 
-      if (distMeters <= closeThreshold) {
-        map.flyTo([location.latitude, location.longitude], 17, {
-          duration: 0.65,
-          easeLinearity: 0.25,
-        });
-      } else {
-        const bounds = leaflet.latLngBounds([
-          [location.latitude, location.longitude],
-          [targetPoint.lat, targetPoint.lng],
-        ]);
-        map.fitBounds(bounds, {
-          paddingTopLeft: [56, 72],
-          paddingBottomRight: [56, 84],
-          maxZoom,
-          animate: true,
-        });
-      }
+      // Always frame BOTH passenger/stop AND bus together with fitBounds
+      const bounds = leaflet.latLngBounds([
+        [location.latitude, location.longitude],
+        [targetPoint.lat, targetPoint.lng],
+      ]);
+      map.fitBounds(bounds, {
+        paddingTopLeft: [56, 76],
+        paddingBottomRight: [56, 96],
+        maxZoom,
+        animate: true,
+      });
     });
   }, [
     mapReady,
     shouldShowBusMarker,
     intelligentCamera,
     status,
+    exploreMode,
     location?.latitude,
     location?.longitude,
     userLocation?.lat,
@@ -893,7 +932,13 @@ export function TrackerMap({
       <div
         ref={mapNode}
         className="absolute inset-0"
-        style={{ position: "absolute", inset: 0, width: "100%", height: "100%" }}
+        style={{
+          position: "absolute",
+          inset: 0,
+          width: "100%",
+          height: "100%",
+          touchAction: exploreMode ? "none" : "pan-y",
+        }}
       />
 
       {/* Top Floating HUD */}
@@ -1071,6 +1116,19 @@ export function TrackerMap({
             Fit corridor
           </button>
         )}
+
+        <button
+          type="button"
+          onClick={() => setExploreMode((prev) => !prev)}
+          className={`pointer-events-auto inline-flex min-h-[42px] items-center gap-1.5 rounded-2xl border px-3.5 text-xs font-bold shadow-lg backdrop-blur-md transition active:scale-95 ${
+            exploreMode
+              ? "border-blue-600 bg-blue-600 text-white"
+              : "border-white/70 bg-white/95 text-slate-800 hover:border-[#0f766e]"
+          }`}
+        >
+          <Compass className="h-3.5 w-3.5" />
+          {exploreMode ? "Done (Lock map)" : "Explore map"}
+        </button>
 
         {shouldShowBusMarker && (
           <button

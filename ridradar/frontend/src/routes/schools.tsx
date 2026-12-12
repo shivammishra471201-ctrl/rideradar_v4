@@ -4,6 +4,7 @@ import {
   CheckCircle2,
   Clock,
   Info,
+  LocateFixed,
   MapPin,
   Radio,
   School,
@@ -11,7 +12,7 @@ import {
 } from "lucide-react";
 import { AppShell } from "@/components/AppShell";
 import { TrackerMap } from "@/components/TrackerMap";
-import { getRouteProgressAlongStops } from "@/data/suratBrts";
+import { distanceKm, getRouteProgressAlongStops } from "@/data/suratBrts";
 import { useRiderPrefs } from "@/hooks/useRiderPrefs";
 import { useSupabaseTracker } from "@/hooks/useSupabaseTracker";
 
@@ -73,10 +74,31 @@ function SchoolDemoPage() {
   const prefs = useRiderPrefs();
   const [selectedStopId, setSelectedStopId] = useState(DEMO_SCHOOL.stops[2].id);
   const [nowMs, setNowMs] = useState(0);
+  const [userCoords, setUserCoords] = useState<{ lat: number; lng: number } | null>(null);
+  const [userAccuracy, setUserAccuracy] = useState<number | null>(null);
+  const [gpsStatus, setGpsStatus] = useState<"idle" | "loading" | "granted" | "denied">("idle");
+
+  const requestParentGps = () => {
+    if (typeof navigator === "undefined" || !navigator.geolocation) {
+      setGpsStatus("denied");
+      return;
+    }
+    setGpsStatus("loading");
+    navigator.geolocation.getCurrentPosition(
+      (pos) => {
+        setUserCoords({ lat: pos.coords.latitude, lng: pos.coords.longitude });
+        setUserAccuracy(pos.coords.accuracy ?? null);
+        setGpsStatus("granted");
+      },
+      () => setGpsStatus("denied"),
+      { enableHighAccuracy: true, timeout: 7000 }
+    );
+  };
 
   useEffect(() => {
     setNowMs(Date.now());
     const t = window.setInterval(() => setNowMs(Date.now()), 5000);
+    requestParentGps();
     return () => window.clearInterval(t);
   }, []);
 
@@ -129,6 +151,13 @@ function SchoolDemoPage() {
       : null;
 
   const nextStop = progress ? DEMO_SCHOOL.stops[progress.nextIndex] : DEMO_SCHOOL.stops[1];
+  const straightLineMeters =
+    userCoords && busLocation
+      ? Math.round(
+          distanceKm(userCoords.lat, userCoords.lng, busLocation.latitude, busLocation.longitude) *
+            1000
+        )
+      : null;
 
   return (
     <AppShell
@@ -164,12 +193,57 @@ function SchoolDemoPage() {
         </div>
       </section>
 
+      {/* Persistent Parent & Bus 1 Distance Card */}
+      <section className="mb-4 rounded-2xl border border-blue-200 bg-blue-50/70 px-4 py-3 text-xs">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="flex flex-wrap items-center gap-3">
+            <span className="inline-flex items-center gap-1.5 font-extrabold text-[#07182D]">
+              <span className="h-2.5 w-2.5 rounded-full bg-blue-600" />
+              You are here:{" "}
+              {gpsStatus === "loading"
+                ? "Locating..."
+                : gpsStatus === "granted"
+                  ? `Parent GPS active${userAccuracy ? ` (±${Math.round(userAccuracy)} m)` : ""}`
+                  : "Using selected pickup stop"}
+            </span>
+            <span className="text-slate-300">•</span>
+            <span className="font-extrabold text-[#1677E8]">Bus 1 ({DEMO_SCHOOL.busNumber})</span>
+            {straightLineMeters !== null && (
+              <>
+                <span className="text-slate-300">•</span>
+                <span className="font-extrabold text-[#07182D]">
+                  Straight-line:{" "}
+                  {straightLineMeters >= 1000
+                    ? `${(straightLineMeters / 1000).toFixed(2)} km`
+                    : `${straightLineMeters} m`}
+                </span>
+              </>
+            )}
+          </div>
+          <button
+            type="button"
+            onClick={requestParentGps}
+            className="inline-flex min-h-[32px] items-center gap-1 rounded-xl border border-blue-200 bg-white px-2.5 font-bold text-[#1677E8] hover:bg-blue-50"
+          >
+            <LocateFixed className="h-3.5 w-3.5" />
+            {gpsStatus === "granted" ? "Refresh GPS" : "Enable GPS"}
+          </button>
+        </div>
+        {gpsStatus === "denied" && (
+          <p className="mt-1 mb-0 text-[11px] font-semibold text-amber-800">
+            Location permission denied — allow location in browser settings to view live parent-to-bus distance.
+          </p>
+        )}
+      </section>
+
       {/* Parent Map + Parent-Friendly Reassuring Panel */}
       <div className="grid grid-cols-1 items-start gap-5 lg:grid-cols-[minmax(0,1fr)_380px]">
         <div className="space-y-2">
           <TrackerMap
             location={busLocation}
             status={isFreshLive ? "LIVE" : "OFFLINE"}
+            userLocation={userCoords}
+            userAccuracy={userAccuracy}
             showOfflineMarker={Boolean(busLocation)}
             intelligentCamera
             lastSeenRelative={busLocation ? `Last update ${lastUpdate.relative}` : "Location unavailable"}
