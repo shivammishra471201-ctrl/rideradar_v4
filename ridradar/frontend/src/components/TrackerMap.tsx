@@ -728,6 +728,54 @@ export function TrackerMap({
     });
   }, [shouldShowBusMarker, isOfflineMarker, lastSeenRelative, lastSeenExact, location, mapReady, highlightedRoute?.busName]);
 
+  // Rapido / Uber style dynamic auto-zoom: zooms out when bus & user/stop are far, zooms in as bus approaches
+  useEffect(() => {
+    if (!mapReady || !mapRef.current || !shouldShowBusMarker || !location) return;
+    if (!autoFollowRef.current) return;
+
+    const targetPoint = userLocation ?? (focusStop ? { lat: focusStop.lat, lng: focusStop.lng } : null);
+    if (!targetPoint) return;
+
+    const distMeters = haversineMeters(
+      location.latitude,
+      location.longitude,
+      targetPoint.lat,
+      targetPoint.lng
+    );
+
+    void import("leaflet").then(({ default: leaflet }) => {
+      const map = mapRef.current;
+      if (!map || !autoFollowRef.current) return;
+
+      if (distMeters <= 250) {
+        map.flyTo([location.latitude, location.longitude], 17, {
+          duration: 0.65,
+          easeLinearity: 0.25,
+        });
+      } else {
+        const bounds = leaflet.latLngBounds([
+          [location.latitude, location.longitude],
+          [targetPoint.lat, targetPoint.lng],
+        ]);
+        map.fitBounds(bounds, {
+          padding: [64, 64],
+          maxZoom: 16,
+          animate: true,
+        });
+      }
+    });
+  }, [
+    mapReady,
+    shouldShowBusMarker,
+    location?.latitude,
+    location?.longitude,
+    userLocation?.lat,
+    userLocation?.lng,
+    focusStop?.lat,
+    focusStop?.lng,
+    autoFollow,
+  ]);
+
   const speedVal = hasActiveLivePin && location?.speed != null ? Math.round(location.speed) : null;
   const isMoving = speedVal !== null && speedVal > 2;
 

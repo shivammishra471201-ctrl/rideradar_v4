@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { createFileRoute } from "@tanstack/react-router";
-import { AlertCircle, Gauge, GraduationCap, MapPin, Share2 } from "lucide-react";
+import { AlertCircle, Gauge, GraduationCap, LocateFixed, MapPin, Share2 } from "lucide-react";
 import { AppShell } from "@/components/AppShell";
 import { TrackerMap } from "@/components/TrackerMap";
 import { useRiderPrefs } from "@/hooks/useRiderPrefs";
@@ -71,6 +71,7 @@ function SvnitSegmentPage() {
   const tracker = useSupabaseTracker();
   const prefs = useRiderPrefs();
   const [copied, setCopied] = useState(false);
+  const [userCoords, setUserCoords] = useState<{ lat: number; lng: number } | null>(null);
   const [nowMs, setNowMs] = useState(0);
 
   useEffect(() => {
@@ -91,6 +92,17 @@ function SvnitSegmentPage() {
     } catch {
       // ignore clipboard error
     }
+  };
+
+  const handleMyGps = () => {
+    if (typeof navigator === "undefined" || !navigator.geolocation) return;
+    navigator.geolocation.getCurrentPosition(
+      (pos) => {
+        setUserCoords({ lat: pos.coords.latitude, lng: pos.coords.longitude });
+      },
+      () => {},
+      { enableHighAccuracy: false, timeout: 6000 }
+    );
   };
 
   const unavailableMessage =
@@ -154,15 +166,25 @@ function SvnitSegmentPage() {
             </div>
           </div>
 
-          <button
-            type="button"
-            onClick={() => void handleShare()}
-            className="inline-flex min-h-[40px] items-center gap-1.5 rounded-2xl px-3.5 text-xs font-bold text-white shadow-xs transition hover:opacity-95"
-            style={{ backgroundColor: "var(--seg-svnit)" }}
-          >
-            <Share2 className="h-4 w-4" />
-            {copied ? "Copied" : "Share link"}
-          </button>
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              onClick={handleMyGps}
+              className="inline-flex min-h-[40px] items-center gap-1.5 rounded-2xl border border-blue-200 bg-white px-3.5 text-xs font-bold text-blue-700 hover:bg-blue-50"
+            >
+              <LocateFixed className="h-4 w-4" />
+              {userCoords ? "GPS active" : "My GPS"}
+            </button>
+            <button
+              type="button"
+              onClick={() => void handleShare()}
+              className="inline-flex min-h-[40px] items-center gap-1.5 rounded-2xl px-3.5 text-xs font-bold text-white shadow-xs transition hover:opacity-95"
+              style={{ backgroundColor: "var(--seg-svnit)" }}
+            >
+              <Share2 className="h-4 w-4" />
+              {copied ? "Copied" : "Share link"}
+            </button>
+          </div>
         </div>
       </section>
 
@@ -171,6 +193,7 @@ function SvnitSegmentPage() {
         <TrackerMap
           location={busLocation}
           status={isOnline ? "LIVE" : "OFFLINE"}
+          userLocation={userCoords}
           showOfflineMarker
           lastSeenRelative={lastSeen.relative}
           lastSeenExact={lastSeen.exact}
