@@ -1,0 +1,104 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>RideRadar – live test map</title>
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css" />
+  <style>
+    html, body { margin: 0; height: 100%; font-family: system-ui, sans-serif; }
+    #map { position: absolute; inset: 48px 0 0 0; }
+    header { height: 48px; display: flex; align-items: center; gap: 12px; padding: 0 12px;
+             background: #0b1b33; color: #fff; }
+    select { padding: 4px 8px; }
+    .dot { width: 14px; height: 14px; border-radius: 50%; background: #f5b400; border: 2px solid #0b1b33; }
+    .dot.off { background: #999; }
+  </style>
+</head>
+<body>
+  <header>
+    <strong>RideRadar</strong>
+    <select id="campus">
+      <option value="svnit">SVNIT Campus</option>
+      <option value="campus2">Campus 2</option>
+      <option value="campus3">Campus 3</option>
+      <option value="campus4">Campus 4</option>
+      <option value="campus5">Campus 5</option>
+    </select>
+    <span id="status">connecting…</span>
+  </header>
+  <div id="map"></div>
+
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
+  <script src="/socket.io/socket.io.js"></script>
+  <script>
+    const map = L.map('map').setView([21.1645, 72.7847], 15);
+    L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+      maxZoom: 19, attribution: '&copy; OpenStreetMap contributors',
+    }).addTo(map);
+
+    const markers = new Map(); // busId -> { marker, anim }
+    const statusEl = document.getElementById('status');
+    const campusEl = document.getElementById('campus');
+
+    const icon = (online) => L.divIcon({ className: '', html: `<div class="dot ${online ? '' : 'off'}"></div>`, iconSize: [18, 18] });
+
+    // Glide the marker from its old position to the new one instead of jumping.
+    function moveSmoothly(entry, lat, lng, ms = 1000) {
+      cancelAnimationFrame(entry.anim);
+      const start = entry.marker.getLatLng();
+      const t0 = performance.now();
+      const step = (now) => {
+        const t = Math.min(1, (now - t0) / ms);
+        entry.marker.setLatLng([start.lat + (lat - start.lat) * t, start.lng + (lng - start.lng) * t]);
+        if (t < 1) entry.anim = requestAnimationFrame(step);
+      };
+      entry.anim = requestAnimationFrame(step);
+    }
+
+    function upsert(bus) {
+      let entry = markers.get(bus.busId);
+      if (!entry) {
+        const marker = L.marker([bus.lat, bus.lng], { icon: icon(bus.online) }).addTo(map)
+          .bindTooltip(bus.busId);
+        markers.set(bus.busId, { marker, anim: 0, online: bus.online });
+        return;
+      }
+      if (entry.online !== bus.online) { entry.marker.setIcon(icon(bus.online)); entry.online = bus.online; }
+      moveSmoothly(entry, bus.lat, bus.lng);
+    }
+
+    function clearMarkers() {
+      for (const e of markers.values()) e.marker.remove();
+      markers.clear();
+    }
+
+    const socket = io();
+    const join = () => socket.emit('join', { campus: campusEl.value });
+
+    socket.on('connect', join);
+    socket.on('disconnect', () => (statusEl.textContent = 'disconnected'));
+
+    socket.on('snapshot', ({ campus, buses }) => {
+      clearMarkers();
+      buses.forEach(upsert);
+      statusEl.textContent = `${buses.length} buses`;
+      const live = buses.filter((b) => b.online);
+      if (live.length) map.fitBounds(live.map((b) => [b.lat, b.lng]), { padding: [40, 40], maxZoom: 16 });
+      else statusEl.textContent = 'Offline – buses usually don\'t run on weekends';
+    });
+
+    socket.on('buses', (list) => {
+      list.forEach(upsert);
+      statusEl.textContent = `${markers.size} buses · live`;
+    });
+
+    socket.on('bus-offline', ({ busId }) => {
+      const e = markers.get(busId);
+      if (e) { e.marker.setIcon(icon(false)); e.online = false; }
+    });
+
+    campusEl.addEventListener('change', join);
+  </script>
+</body>
+</html>
