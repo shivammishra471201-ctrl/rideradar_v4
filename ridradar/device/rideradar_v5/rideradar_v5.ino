@@ -27,7 +27,7 @@ bool   gpsFix = false;
 
 // ───────────── TIMING / STATE ─────────────
 unsigned long lastSend = 0, lastPrint = 0;
-const unsigned long SEND_INTERVAL = 15000;
+const unsigned long SEND_INTERVAL = 2000;
 int failCount = 0;
 String lastReply = "";
 
@@ -342,4 +342,541 @@ void loop() {
       }
     }
   }
+}@import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Manrope:wght@600;700;800&display=swap');
+
+:root {
+  --rr-navy: #07182D;
+  --rr-navy-light: #0F2744;
+  --rr-blue: #1677E8;
+  --rr-blue-hover: #1262C4;
+  --rr-green: #20C997;
+  --rr-cloud: #F5F7FA;
+  --rr-white: #FFFFFF;
+  --rr-text-dark: #0B1B2E;
+  --rr-text-muted: #5A6B7E;
+  --rr-border: #E1E7EF;
+  --rr-radius-card: 16px;
+  --rr-radius-btn: 14px;
 }
+
+* {
+  box-sizing: border-box;
+  margin: 0;
+  padding: 0;
+}
+
+body {
+  font-family: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
+  background-color: var(--rr-cloud);
+  color: var(--rr-text-dark);
+  -webkit-font-smoothing: antialiased;
+}
+
+h1, h2, h3 {
+  font-family: 'Manrope', 'Inter', sans-serif;
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+/* --- SPLASH SCREEN --- */
+.rr-splash {
+  position: fixed;
+  inset: 0;
+  background-color: var(--rr-navy);
+  color: var(--rr-white);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  padding: 24px;
+  z-index: 9999;
+  transition: opacity 0.35s ease;
+}
+
+.rr-splash--exit {
+  opacity: 0;
+  pointer-events: none;
+}
+
+.rr-skip-btn {
+  position: absolute;
+  top: 20px;
+  right: 20px;
+  min-width: 44px;
+  min-height: 44px;
+  padding: 8px 16px;
+  background: rgba(255, 255, 255, 0.08);
+  color: rgba(255, 255, 255, 0.85);
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  border-radius: 999px;
+  font-size: 14px;
+  font-weight: 500;
+  cursor: pointer;
+}
+
+.rr-skip-btn:hover {
+  background: rgba(255, 255, 255, 0.16);
+}
+
+.rr-radar-stage {
+  position: relative;
+  width: 220px;
+  height: 160px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  margin-bottom: 24px;
+}
+
+.rr-dot {
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  background: var(--rr-green);
+  box-shadow: 0 0 16px var(--rr-green);
+  z-index: 3;
+  animation: rrDotPop 0.3s ease-out forwards;
+}
+
+.rr-wave {
+  position: absolute;
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  border: 2px solid rgba(32, 201, 151, 0.55);
+  animation: rrRadarExpand 1.3s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+.rr-wave--delay {
+  animation-delay: 0.25s;
+}
+
+.rr-route-svg {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  z-index: 2;
+}
+
+.rr-route-path {
+  stroke: var(--rr-blue);
+  stroke-width: 3;
+  stroke-linecap: round;
+  fill: none;
+  stroke-dasharray: 120;
+  stroke-dashoffset: 120;
+  animation: rrDrawRoute 0.65s ease-out 0.35s forwards;
+}
+
+.rr-pin {
+  opacity: 0;
+  transform-origin: center;
+  animation: rrPinAppear 0.35s ease-out 0.85s forwards;
+}
+
+.rr-brand-block {
+  text-align: center;
+  opacity: 0;
+  transform: translateY(6px);
+  animation: rrFadeUp 0.45s ease-out 0.65s forwards;
+}
+
+.rr-logo-text {
+  font-size: 32px;
+  font-weight: 800;
+  letter-spacing: -0.02em;
+  color: var(--rr-white);
+  text-shadow: 0 0 24px rgba(22, 119, 232, 0.55);
+}
+
+.rr-tagline {
+  margin-top: 8px;
+  font-size: 14px;
+  color: rgba(245, 247, 250, 0.78);
+}
+
+/* Short repeat-visit transition */
+.rr-splash--repeat .rr-brand-block {
+  animation-delay: 0s;
+  animation-duration: 0.25s;
+}
+
+@keyframes rrDotPop {
+  from { transform: scale(0); opacity: 0; }
+  to { transform: scale(1); opacity: 1; }
+}
+
+@keyframes rrRadarExpand {
+  from { transform: scale(1); opacity: 0.8; }
+  to { transform: scale(11); opacity: 0; }
+}
+
+@keyframes rrDrawRoute {
+  to { stroke-dashoffset: 0; }
+}
+
+@keyframes rrPinAppear {
+  from { opacity: 0; transform: scale(0.7); }
+  to { opacity: 1; transform: scale(1); }
+}
+
+@keyframes rrFadeUp {
+  to { opacity: 1; transform: translateY(0); }
+}
+
+/* Accessibility: Reduced motion */
+@media (prefers-reduced-motion: reduce) {
+  .rr-dot, .rr-wave, .rr-route-path, .rr-pin, .rr-brand-block {
+    animation: none !important;
+    opacity: 1 !important;
+    transform: none !important;
+    stroke-dashoffset: 0 !important;
+  }
+  .rr-wave {
+    display: none;
+  }
+}
+
+/* --- NETWORK SELECTION SCREEN --- */
+.rr-select-page {
+  min-height: 100dvh;
+  background-color: var(--rr-cloud);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  padding: 24px 16px;
+}
+
+.rr-select-container {
+  width: 100%;
+  max-width: 480px;
+}
+
+.rr-topbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 28px;
+}
+
+.rr-brand-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  background: var(--rr-navy);
+  color: var(--rr-white);
+  padding: 6px 14px;
+  border-radius: 999px;
+  font-size: 13px;
+  font-weight: 700;
+}
+
+.rr-status-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--rr-green);
+}
+
+.rr-select-heading {
+  font-size: 26px;
+  font-weight: 800;
+  color: var(--rr-navy);
+  line-height: 1.2;
+}
+
+.rr-select-sub {
+  margin-top: 6px;
+  font-size: 15px;
+  color: var(--rr-text-muted);
+}
+
+.rr-network-list {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  margin-top: 24px;
+}
+
+.rr-network-card {
+  width: 100%;
+  min-height: 84px;
+  background: var(--rr-white);
+  border: 1.5px solid var(--rr-border);
+  border-radius: var(--rr-radius-card);
+  padding: 18px 20px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  text-align: left;
+  cursor: pointer;
+  transition: border-color 0.18s ease, transform 0.12s ease, box-shadow 0.18s ease;
+}
+
+.rr-network-card:hover {
+  border-color: var(--rr-blue);
+  box-shadow: 0 6px 20px rgba(7, 24, 45, 0.06);
+}
+
+.rr-network-card:active {
+  transform: scale(0.99);
+}
+
+.rr-network-card--last {
+  border-color: var(--rr-blue);
+  background: #F0F6FE;
+}
+
+.rr-card-left {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+}
+
+.rr-card-icon {
+  width: 48px;
+  height: 48px;
+  border-radius: 14px;
+  background: var(--rr-navy);
+  color: var(--rr-white);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.rr-card-title {
+  font-size: 17px;
+  font-weight: 700;
+  color: var(--rr-navy);
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.rr-last-badge {
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--rr-blue);
+  background: rgba(22, 119, 232, 0.12);
+  padding: 2px 8px;
+  border-radius: 999px;
+}
+
+.rr-card-desc {
+  margin-top: 3px;
+  font-size: 13.5px;
+  color: var(--rr-text-muted);
+}
+
+.rr-chevron {
+  color: var(--rr-blue);
+  font-size: 20px;
+  font-weight: 700;
+}export type NetworkId = 'svnit' | 'brts' | 'school';
+
+export interface NetworkConfig {
+  id: NetworkId;
+  name: string;
+  subtitle: string;
+  routePath: string;
+  isPublicLiveMap: boolean;
+}
+
+export const NETWORKS: NetworkConfig[] = [
+  {
+    id: 'svnit',
+    name: 'SVNIT Campus',
+    subtitle: 'Campus bus tracking',
+    routePath: '/svnit/home',
+    isPublicLiveMap: true,
+  },
+  {
+    id: 'brts',
+    name: 'Surat BRTS',
+    subtitle: 'City bus tracking',
+    routePath: '/brts/home',
+    isPublicLiveMap: true,
+  },
+  {
+    id: 'school',
+    name: 'School Transport',
+    subtitle: 'School bus tracking',
+    routePath: '/school/home',
+    isPublicLiveMap: false, // Child safety rule: never public
+  },
+];
+
+export const LAST_NETWORK_STORAGE_KEY = 'rideradar_last_network';
+export const SPLASH_SEEN_SESSION_KEY = 'rideradar_splash_seen';import React, { useEffect, useState } from 'react';
+import { useNavigate } from 'react-router-dom';
+import { SPLASH_SEEN_SESSION_KEY } from '../config/networks';
+
+export const SplashScreen: React.FC = () => {
+  const navigate = useNavigate();
+  const [isExiting, setIsExiting] = useState(false);
+
+  const isRepeatVisit = Boolean(sessionStorage.getItem(SPLASH_SEEN_SESSION_KEY));
+  const prefersReducedMotion =
+    typeof window !== 'undefined' &&
+    window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+  const completeSplash = () => {
+    sessionStorage.setItem(SPLASH_SEEN_SESSION_KEY, 'true');
+    setIsExiting(true);
+    setTimeout(() => {
+      navigate('/select', { replace: true });
+    }, 250);
+  };
+
+  useEffect(() => {
+    const duration = prefersReducedMotion ? 400 : isRepeatVisit ? 550 : 1550;
+    const timer = setTimeout(completeSplash, duration);
+    return () => clearTimeout(timer);
+  }, [isRepeatVisit, prefersReducedMotion]);
+
+  return (
+    <main
+      className={`rr-splash ${isRepeatVisit ? 'rr-splash--repeat' : ''} ${
+        isExiting ? 'rr-splash--exit' : ''
+      }`}
+      aria-label="RideRadar Loading"
+    >
+      <button
+        type="button"
+        className="rr-skip-btn"
+        onClick={completeSplash}
+        aria-label="Skip intro animation"
+      >
+        Skip
+      </button>
+
+      <div className="rr-radar-stage" aria-hidden="true">
+        {!isRepeatVisit && (
+          <>
+            <span className="rr-wave" />
+            <span className="rr-wave rr-wave--delay" />
+          </>
+        )}
+        <span className="rr-dot" />
+
+        <svg className="rr-route-svg" viewBox="0 0 220 160">
+          <path
+            className="rr-route-path"
+            d="M 110 80 Q 145 45, 178 48"
+          />
+          <g className="rr-pin" transform="translate(178, 48)">
+            <circle cx="0" cy="0" r="7" fill="#1677E8" />
+            <circle cx="0" cy="0" r="3" fill="#FFFFFF" />
+          </g>
+        </svg>
+      </div>
+
+      <div className="rr-brand-block">
+        <h1 className="rr-logo-text">RideRadar</h1>
+        <p className="rr-tagline">Removing uncertainty. Creating possibilities.</p>
+      </div>
+    </main>
+  );
+};import React, { useState } from 'react';
+import { useNavigate } from 'react-router-dom';
+import {
+  NETWORKS,
+  NetworkConfig,
+  LAST_NETWORK_STORAGE_KEY,
+} from '../config/networks';
+
+const NetworkIcon: React.FC<{ id: NetworkConfig['id'] }> = ({ id }) => {
+  if (id === 'svnit') {
+    return (
+      <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+        <path d="M22 10v6M2 10l10-5 10 5-10 5z" />
+        <path d="M6 12v5c3 3 9 3 12 0v-5" />
+      </svg>
+    );
+  }
+  if (id === 'brts') {
+    return (
+      <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+        <rect x="4" y="3" width="16" height="15" rx="2" />
+        <path d="M4 11h16M8 18v3M16 18v3M8 15h.01M16 15h.01" />
+      </svg>
+    );
+  }
+  return (
+    <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+      <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z" />
+      <path d="m9 12 2 2 4-4" />
+    </svg>
+  );
+};
+
+export const NetworkSelectScreen: React.FC = () => {
+  const navigate = useNavigate();
+  const [lastSelected] = useState<string | null>(() =>
+    localStorage.getItem(LAST_NETWORK_STORAGE_KEY)
+  );
+
+  const handleSelect = (network: NetworkConfig) => {
+    localStorage.setItem(LAST_NETWORK_STORAGE_KEY, network.id);
+    navigate(network.routePath);
+  };
+
+  return (
+    <main className="rr-select-page">
+      <div className="rr-select-container">
+        <header className="rr-topbar">
+          <div className="rr-brand-pill">
+            <span className="rr-status-dot" aria-hidden="true" />
+            <span>RideRadar</span>
+          </div>
+        </header>
+
+        <h1 className="rr-select-heading">Where are you travelling?</h1>
+        <p className="rr-select-sub">
+          Choose your transport network to continue.
+        </p>
+
+        <div className="rr-network-list" role="list">
+          {NETWORKS.map((network) => {
+            const isLast = lastSelected === network.id;
+            return (
+              <button
+                key={network.id}
+                type="button"
+                role="listitem"
+                onClick={() => handleSelect(network)}
+                className={`rr-network-card ${
+                  isLast ? 'rr-network-card--last' : ''
+                }`}
+              >
+                <div className="rr-card-left">
+                  <div className="rr-card-icon" aria-hidden="true">
+                    <NetworkIcon id={network.id} />
+                  </div>
+                  <div>
+                    <div className="rr-card-title">
+                      <span>{network.name}</span>
+                      {isLast && (
+                        <span className="rr-last-badge">Last used</span>
+                      )}
+                    </div>
+                    <p className="rr-card-desc">{network.subtitle}</p>
+                  </div>
+                </div>
+                <span className="rr-chevron" aria-hidden="true">
+                  →
+                </span>
+              </button>
+            );
+          })}
+        </div>
+      </div>
+    </main>
+  );
+};

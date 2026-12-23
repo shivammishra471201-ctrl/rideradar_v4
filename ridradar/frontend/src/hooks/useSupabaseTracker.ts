@@ -78,7 +78,7 @@ export function useSupabaseTracker(): TrackerState {
 
   useEffect(() => {
     setNowMs(Date.now());
-    const tick = window.setInterval(() => setNowMs(Date.now()), 5_000);
+    const tick = window.setInterval(() => setNowMs(Date.now()), 2_000);
 
     const client = supabase;
     if (!supabaseConfigured || !client) {
@@ -149,7 +149,7 @@ export function useSupabaseTracker(): TrackerState {
     };
 
     void load();
-    const interval = window.setInterval(() => void load(), 10_000);
+    const interval = window.setInterval(() => void load(), 2_000);
     const channel = client
       .channel("buses-tracker")
       .on(
